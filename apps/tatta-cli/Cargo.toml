@@ -1,0 +1,27 @@
+[package]
+name = "tatta-cli"
+description = "Dev harness CLI for Tatta"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tatta"
+path = "src/main.rs"
+
+[dependencies]
+tatta-types.workspace = true
+tatta-ai.workspace = true
+tatta-core.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tracing-subscriber.workspace = true
+
+[features]
+# Deteksi wajah ONNX untuk reframe (mengunduh ONNX Runtime saat build).
+onnx = ["tatta-core/onnx"]
+
+[lints]
+workspace = true

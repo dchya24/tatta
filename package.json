@@ -1,0 +1,10 @@
+{
+  "name": "tatta",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tatta monorepo: Rust core + Tauri desktop + shared React UI",
+  "packageManager": "pnpm@12.23.0",
+  "scripts": {
+    "check": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
+  }
+}

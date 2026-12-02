@@ -1,0 +1,376 @@
+//! Provider Gemini: upload proxy via File API, lalu `generateContent` dengan output JSON
+//! terstruktur. API key dikirim lewat header `x-goog-api-key` (tidak pernah di URL).
+
+use std::path::Path;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use reqwest::{Body, Client, Response};
+use serde_json::{Value, json};
+use tatta_types::{ClipCandidate, JobProgressEvent, JobStage, ProgressSink};
+use tokio_util::io::ReaderStream;
+
+use crate::prompts::{self, ClipLimits};
+use crate::provider::{AiError, ClipCuratorProvider, CurateRequest, ProviderCapabilities};
+
+pub const DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com";
+const MAX_ATTEMPTS: u32 = 3;
+const PROCESS_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+pub struct GeminiProvider {
+    client: Client,
+    api_key: String,
+    model: String,
+    base_url: String,
+}
+
+#[derive(Debug)]
+struct UploadedFile {
+    /// Mis. `files/abc123`.
+    name: String,
+    uri: String,
+    mime_type: String,
+}
+
+impl GeminiProvider {
+    pub fn new(api_key: impl Into<String>, model: impl Into<String>) -> Self {
+        Self {
+            client: Client::new(),
+            api_key: api_key.into(),
+            model: model.into(),
+            base_url: DEFAULT_BASE_URL.to_owned(),
+        }
+    }
+
+    pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.base_url = base_url.into().trim_end_matches('/').to_owned();
+        self
+    }
+
+    fn req(&self, builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        builder.header("x-goog-api-key", &self.api_key)
+    }
+
+    async fn upload_file(&self, path: &Path) -> Result<UploadedFile, AiError> {
+        let mime = "video/mp4";
+        let len = tokio::fs::metadata(path)
+            .await
+            .map_err(|e| AiError::Network(format!("tidak bisa membaca proxy: {e}")))?
+            .len();
+        let display_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("tatta-proxy.mp4");
+
+        let start = self
+            .req(
+                self.client
+                    .post(format!("{}/upload/v1beta/files", self.base_url)),
+            )
+            .header("X-Goog-Upload-Protocol", "resumable")
+            .header("X-Goog-Upload-Command", "start")
+            .header("X-Goog-Upload-Header-Content-Length", len)
+            .header("X-Goog-Upload-Header-Content-Type", mime)
+            .json(&json!({"file": {"display_name": display_name}}))
+            .send()
+            .await
+            .map_err(net)?;
+        let start = check(start).await?;
+        let upload_url = start
+            .headers()
+            .get("x-goog-upload-url")
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| AiError::InvalidResponse("header x-goog-upload-url tidak ada".into()))?
+            .to_owned();
+
+        let file = tokio::fs::File::open(path)
+            .await
+            .map_err(|e| AiError::Network(format!("tidak bisa membuka proxy: {e}")))?;
+        let body = Body::wrap_stream(ReaderStream::new(file));
+        let done = self
+            .client
+            .post(upload_url)
+            .header("Content-Length", len)
+            .header("X-Goog-Upload-Offset", "0")
+            .header("X-Goog-Upload-Command", "upload, finalize")
+            .body(body)
+            .send()
+            .await
+            .map_err(net)?;
+        let json: Value = check(done).await?.json().await.map_err(net)?;
+        parse_uploaded(&json, mime)
+    }
+
+    async fn wait_active(&self, name: &str) -> Result<(), AiError> {
+        let deadline = tokio::time::Instant::now() + PROCESS_TIMEOUT;
+        loop {
+            let resp = self
+                .req(self.client.get(format!("{}/v1beta/{name}", self.base_url)))
+                .send()
+                .await
+                .map_err(net)?;
+            let json: Value = check(resp).await?.json().await.map_err(net)?;
+            match json.get("state").and_then(Value::as_str) {
+                Some("ACTIVE") => return Ok(()),
+                Some("FAILED") => {
+                    return Err(AiError::InvalidResponse(
+                        "Gemini gagal memproses file video".into(),
+                    ));
+                }
+                _ => {}
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(AiError::Network("timeout menunggu pemrosesan file".into()));
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+    }
+
+    async fn delete_file(&self, name: &str) -> Result<(), AiError> {
+        let resp = self
+            .req(
+                self.client
+                    .delete(format!("{}/v1beta/{name}", self.base_url)),
+            )
+            .send()
+            .await
+            .map_err(net)?;
+        check(resp).await.map(|_| ())
+    }
+
+    /// `generateContent` dengan retry untuk rate-limit, 5xx, dan error jaringan.
+    async fn generate(&self, body: &Value) -> Result<String, AiError> {
+        let url = format!(
+            "{}/v1beta/models/{}:generateContent",
+            self.base_url, self.model
+        );
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let result = async {
+                let resp = self
+                    .req(self.client.post(&url))
+                    .json(body)
+                    .send()
+                    .await
+                    .map_err(net)?;
+                let json: Value = check(resp).await?.json().await.map_err(net)?;
+                extract_text(&json)
+            }
+            .await;
+            match result {
+                Err(e) if attempt < MAX_ATTEMPTS && retryable(&e) => {
+                    let wait = match &e {
+                        AiError::RateLimited {
+                            retry_after_secs: Some(s),
+                        } => *s,
+                        _ => 2u64.pow(attempt),
+                    };
+                    tracing::warn!("Gemini gagal ({e}); coba lagi dalam {wait}s");
+                    tokio::time::sleep(Duration::from_secs(wait.min(60))).await;
+                }
+                other => return other,
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl ClipCuratorProvider for GeminiProvider {
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities {
+            native_video: true,
+            native_audio: true,
+            // Nilai konservatif; chunking video panjang menyusul setelah diukur (PRD §6.1).
+            max_context_tokens: 1_000_000,
+        }
+    }
+
+    async fn curate(
+        &self,
+        req: CurateRequest,
+        progress: &dyn ProgressSink,
+    ) -> Result<Vec<ClipCandidate>, AiError> {
+        let emit = |percent: f32, message: &str| {
+            progress.emit(JobProgressEvent {
+                job_id: req.job_id.clone(),
+                stage: JobStage::Curate,
+                percent,
+                message: message.to_owned(),
+                clip_id: None,
+            });
+        };
+
+        emit(0.0, "mengunggah proxy ke Gemini");
+        let file = self.upload_file(&req.proxy_path).await?;
+
+        let limits = ClipLimits::from(&req);
+        let result = async {
+            emit(30.0, "menunggu Gemini memproses video");
+            self.wait_active(&file.name).await?;
+
+            emit(50.0, "Gemini menganalisis video");
+            let body = request_body(&file, &req);
+            let mut last_err = None;
+            for _ in 0..2 {
+                let text = self.generate(&body).await?;
+                match prompts::parse_clips(&text, limits) {
+                    Ok(clips) => return Ok(clips),
+                    Err(e @ AiError::InvalidResponse(_)) => {
+                        tracing::warn!("respons tidak valid, mengulang: {e}");
+                        last_err = Some(e);
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            Err(last_err.expect("loop menjalankan minimal satu iterasi"))
+        }
+        .await;
+
+        if let Err(e) = self.delete_file(&file.name).await {
+            tracing::warn!("gagal menghapus file {} di Gemini: {e}", file.name);
+        }
+        let clips = result?;
+        emit(100.0, &format!("{} kandidat klip", clips.len()));
+        Ok(clips)
+    }
+}
+
+fn request_body(file: &UploadedFile, req: &CurateRequest) -> Value {
+    json!({
+        "systemInstruction": {"parts": [{"text": prompts::SYSTEM_PROMPT}]},
+        "contents": [{
+            "role": "user",
+            "parts": [
+                {"file_data": {"mime_type": file.mime_type, "file_uri": file.uri}},
+                {"text": prompts::build_user_prompt(req)}
+            ]
+        }],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseSchema": prompts::response_schema(),
+            "temperature": 0.4
+        }
+    })
+}
+
+fn parse_uploaded(json: &Value, default_mime: &str) -> Result<UploadedFile, AiError> {
+    let file = json
+        .get("file")
+        .ok_or_else(|| AiError::InvalidResponse("respons upload tanpa objek file".into()))?;
+    let field = |k: &str| {
+        file.get(k)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| AiError::InvalidResponse(format!("respons upload tanpa {k}")))
+    };
+    Ok(UploadedFile {
+        name: field("name")?,
+        uri: field("uri")?,
+        mime_type: field("mimeType").unwrap_or_else(|_| default_mime.to_owned()),
+    })
+}
+
+fn extract_text(json: &Value) -> Result<String, AiError> {
+    let parts = json
+        .pointer("/candidates/0/content/parts")
+        .and_then(Value::as_array);
+    let text: String = parts
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.get("text").and_then(Value::as_str))
+        .collect();
+    if text.is_empty() {
+        let reason = json
+            .pointer("/promptFeedback/blockReason")
+            .or_else(|| json.pointer("/candidates/0/finishReason"))
+            .and_then(Value::as_str)
+            .unwrap_or("tidak ada teks");
+        return Err(AiError::InvalidResponse(format!(
+            "respons kosong ({reason})"
+        )));
+    }
+    Ok(text)
+}
+
+fn retryable(e: &AiError) -> bool {
+    match e {
+        AiError::RateLimited { .. } | AiError::Network(_) => true,
+        AiError::Http { status, .. } => *status >= 500,
+        _ => false,
+    }
+}
+
+fn net(e: reqwest::Error) -> AiError {
+    // Tanpa URL agar tidak membocorkan detail request ke log.
+    AiError::Network(e.without_url().to_string())
+}
+
+async fn check(resp: Response) -> Result<Response, AiError> {
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(resp);
+    }
+    let retry_after = resp
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    let body = resp.text().await.unwrap_or_default();
+    Err(match status.as_u16() {
+        401 | 403 => AiError::Auth,
+        429 => AiError::RateLimited {
+            retry_after_secs: retry_after,
+        },
+        code => AiError::Http {
+            status: code,
+            body: body.chars().take(300).collect(),
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_text_parts() {
+        let j = json!({"candidates":[{"content":{"parts":[{"text":"{\"a\":"},{"text":"1}"}]}}]});
+        assert_eq!(extract_text(&j).unwrap(), "{\"a\":1}");
+    }
+
+    #[test]
+    fn empty_response_reports_reason() {
+        let j = json!({"promptFeedback":{"blockReason":"SAFETY"}});
+        let e = extract_text(&j).unwrap_err().to_string();
+        assert!(e.contains("SAFETY"), "{e}");
+    }
+
+    #[test]
+    fn parses_upload_response() {
+        let j = json!({"file":{"name":"files/x","uri":"https://u/x","mimeType":"video/mp4"}});
+        let f = parse_uploaded(&j, "video/mp4").unwrap();
+        assert_eq!(
+            (f.name.as_str(), f.uri.as_str()),
+            ("files/x", "https://u/x")
+        );
+        assert!(parse_uploaded(&json!({}), "video/mp4").is_err());
+    }
+
+    #[test]
+    fn retry_policy() {
+        assert!(retryable(&AiError::RateLimited {
+            retry_after_secs: None
+        }));
+        assert!(retryable(&AiError::Http {
+            status: 503,
+            body: String::new()
+        }));
+        assert!(!retryable(&AiError::Http {
+            status: 400,
+            body: String::new()
+        }));
+        assert!(!retryable(&AiError::Auth));
+    }
+}

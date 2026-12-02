@@ -1,0 +1,3 @@
+packages:
+  - "apps/tatta-ui"
+  - "apps/tatta-desktop"

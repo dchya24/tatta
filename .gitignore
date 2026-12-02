@@ -1,0 +1,13 @@
+/target
+node_modules
+dist
+.env
+.env.*
+*.log
+.DS_Store
+
+# Artefak runtime / media uji besar
+/out
+/models/*.onnx
+/models/*.bin
+/crates/tatta-testkit/fixtures/*.mp4

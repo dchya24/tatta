@@ -1,0 +1,99 @@
+# AGENTS.md
+
+Panduan untuk agen AI dan kontributor yang mengerjakan **Tatta**: aplikasi AI video clipper
+(video panjang → klip vertikal 9:16). Spesifikasi produk lengkap ada di [PRD.md](PRD.md). Jika
+kode dan PRD berbeda, tanyakan dulu atau perbarui PRD dalam perubahan yang sama.
+
+## Status
+
+Desktop-first, Gemini-only untuk MVP. Roadmap: M0 scaffold ✅ · M1 vertical slice CLI ✅ ·
+M2 transkrip/silence-snap/subtitle ✅ kode (belum diuji dengan whisper.cpp dan Gemini asli) ·
+M3 reframe 9:16 ✅ kode (belum diuji dengan model wajah dan footage nyata) · M4 UI Tauri · M5 yt-dlp · M6 beta.
+Web (Axum), provider OpenAI/Claude, dan agent mode (`takka-core`) adalah Fase 2.
+
+## Peta repo
+
+```text
+crates/tatta-types     DTO, error, event; tanpa logika bisnis, tanpa dependency framework
+crates/tatta-ai        trait provider AI + GeminiProvider + prompt/validasi hasil kurasi
+crates/tatta-core      pipeline, ingest, media (ffmpeg), transcribe, vision (wajah/tracking/speaker),
+                       reframe (planner/filter/analyze), render, tools
+crates/tatta-testkit   FakeCurator, CollectingSink, dll. untuk tes tanpa jaringan
+apps/tatta-cli         harness dev: `tatta doctor`, `tatta clip`
+apps/tatta-desktop     (M4) Tauri v2      apps/tatta-ui  (M4) React + TS
+```
+
+Arah dependency: `types ← ai ← core ← apps`. `testkit` hanya dipakai sebagai dev-dependency.
+
+## Perintah
+
+```bash
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p tatta-cli -- doctor
+cargo clippy -p tatta-cli --features onnx --all-targets -- -D warnings   # deteksi wajah ONNX
+```
+
+CI (`.github/workflows/ci.yml`) menjalankan ketiga perintah pertama di Linux, macOS, Windows.
+Semuanya harus hijau sebelum perubahan dianggap selesai.
+
+## Aturan arsitektur (jangan dilanggar tanpa diskusi)
+
+1. **`tatta-core` dan `tatta-ai` tidak boleh bergantung pada Tauri, Axum, atau framework UI.**
+   Runtime desktop/web hanya membungkusnya.
+2. **Orkestrator dibuat sendiri**, bukan `takka-core` (ADR di PRD §3.1). Pipeline itu deterministik
+   dan linear; jangan tambahkan agent loop.
+3. **FFmpeg, ffprobe, yt-dlp, whisper.cpp dipanggil sebagai subprocess**, bukan binding. Argumen
+   dibangun sebagai `Vec<String>` (tanpa shell, tanpa string concat dari input pengguna).
+4. **Progres lewat `ProgressSink`**; pembatalan lewat drop future (subprocess memakai
+   `kill_on_drop`). Jangan memakai global state.
+5. **Provider AI lewat trait** (`ClipCuratorProvider`, `TranscriptionProvider`) dengan kapabilitas
+   eksplisit. Kode pipeline tidak boleh mengetahui detail Gemini.
+6. **Subtitle membutuhkan timestamp kata yang presisi**: sumber utamanya Whisper lokal, bukan LLM.
+
+## Keamanan dan privasi
+
+- API key hanya dari variabel lingkungan (CLI) atau OS keychain (desktop, M4). Jangan menerimanya
+  lewat argumen CLI, jangan menulisnya ke file konfigurasi, log, atau pesan error.
+- Kirim API key lewat header, bukan query string. Gunakan `reqwest::Error::without_url`.
+- Jangan commit: `.env*`, video/media uji besar, model (`*.onnx`, `*.bin`), folder `out/`.
+- Validasi semua input yang menjadi argumen subprocess (path, URL).
+
+## Konvensi kode
+
+- Rust edition 2024, `unsafe_code = "forbid"`, clippy bersih (`-D warnings`), `rustfmt` default
+  dengan `max_width = 100`.
+- Error lintas-batas memakai `TattaError` (serializable). Error internal crate memakai
+  `thiserror`. Hindari `unwrap()` di kode non-tes; `expect` hanya untuk invarian yang terbukti.
+- Fungsi yang membangun argumen FFmpeg dibuat **murni** (mengembalikan `Vec<String>`) dan dites
+  tanpa menjalankan proses. Parser keluaran eksternal (ffprobe, whisper, silencedetect) juga
+  fungsi murni dengan tes berbasis contoh keluaran nyata.
+- Komentar dan pesan pengguna berbahasa Indonesia; identifier dan dokumentasi API berbahasa Inggris.
+- Konfigurasi angka kualitas (proxy, durasi klip) harus bisa diubah, jangan di-hardcode di PRD
+  maupun kode logika.
+
+## Pengujian
+
+- Unit test berdampingan dengan kodenya (`#[cfg(test)]`).
+- E2E tanpa jaringan: video sintetis dari `ffmpeg -f lavfi` + `FakeCurator`/fake transcriber
+  (`crates/tatta-core/tests`). Tes otomatis dilewati bila ffmpeg/libx264/libass tidak tersedia.
+- Tes yang memanggil layanan berbayar (Gemini) tidak boleh berjalan di CI default. Jalankan
+  manual dengan key sendiri lewat `tatta clip`.
+- Setiap bug di parser atau aturan pemilihan klip mendapat tes regresi.
+
+## Hal yang belum diverifikasi (jangan dianggap fakta)
+
+- Nama model Gemini default dan format request File API ditulis dari dokumentasi yang
+  hasil pencariannya tidak konsisten; verifikasi dengan panggilan nyata sebelum dipercaya.
+- Format JSON `whisper-cli` (`-ojf`/`-ml 1`) diurai berdasarkan contoh; verifikasi dengan binary asli.
+- Parameter reframe (One-Euro, dead zone, ambang scene-cut, skor wajah, gerak mulut sebagai
+  sinyal pembicara) adalah tebakan awal; belum disetel pada footage nyata. Detektor UltraFace
+  RFB-320 belum dievaluasi terhadap YuNet/SCRFD (PRD §13).
+- Target performa/kualitas di PRD §8 dan §10 adalah perkiraan sampai ada benchmark.
+
+## Alur kerja
+
+- Satu perubahan = satu tujuan. Perbarui PRD bila keputusan produk/arsitektur berubah.
+- Jangan commit, push, atau membuka PR kecuali diminta pemilik repo.
+- Remote: `https://github.com/dchya24/tatta.git`, branch `main`.
