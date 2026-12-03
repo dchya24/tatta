@@ -7,7 +7,9 @@ members = [
     "crates/tatta-testkit",
     "apps/tatta-cli",
 ]
-# apps/tatta-desktop (Tauri) ditambahkan di M4, apps/tatta-server (Axum) di Fase 2.
+# apps/tatta-desktop (Tauri) sengaja BUKAN anggota workspace ini: butuh webkit2gtk dan folder dist
+# frontend saat kompilasi, jadi punya workspace Cargo sendiri (apps/tatta-desktop/src-tauri).
+# apps/tatta-server (Axum) menyusul di Fase 2.
 
 [workspace.package]
 version = "0.1.0"

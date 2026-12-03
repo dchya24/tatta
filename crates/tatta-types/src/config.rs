@@ -35,16 +35,70 @@ pub struct SubtitleStyle {
     pub primary_color: String,
     pub highlight_color: String,
     pub outline_px: u32,
+    /// Teks tebal.
+    #[serde(default = "default_true")]
+    pub bold: bool,
+    /// Ubah semua teks menjadi huruf kapital.
+    #[serde(default)]
+    pub uppercase: bool,
+    /// Latar kotak semi-transparan di belakang teks (menggantikan outline).
+    #[serde(default)]
+    pub box_background: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for SubtitleStyle {
     fn default() -> Self {
-        Self {
+        SubtitlePreset::Classic.style()
+    }
+}
+
+/// Preset gaya subtitle (PRD F-09). Semua nilai bisa diubah lewat `SubtitleStyle`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitlePreset {
+    /// Putih dengan sorotan kuning dan outline tebal.
+    #[default]
+    Classic,
+    /// Huruf kapital besar dengan sorotan hijau.
+    Bold,
+    /// Kecil dan tipis, sorotan biru muda.
+    Minimal,
+    /// Teks di atas kotak gelap semi-transparan.
+    Boxed,
+}
+
+impl SubtitlePreset {
+    pub const ALL: [SubtitlePreset; 4] = [Self::Classic, Self::Bold, Self::Minimal, Self::Boxed];
+
+    pub fn style(self) -> SubtitleStyle {
+        let base = |size_px, highlight: &str, outline_px| SubtitleStyle {
             font: "Inter".into(),
-            size_px: 72,
+            size_px,
             primary_color: "#FFFFFF".into(),
-            highlight_color: "#FFD400".into(),
-            outline_px: 6,
+            highlight_color: highlight.into(),
+            outline_px,
+            bold: true,
+            uppercase: false,
+            box_background: false,
+        };
+        match self {
+            Self::Classic => base(72, "#FFD400", 6),
+            Self::Bold => SubtitleStyle {
+                uppercase: true,
+                ..base(84, "#00FF85", 8)
+            },
+            Self::Minimal => SubtitleStyle {
+                bold: false,
+                ..base(56, "#7DD3FC", 3)
+            },
+            Self::Boxed => SubtitleStyle {
+                box_background: true,
+                ..base(64, "#FFD400", 12)
+            },
         }
     }
 }

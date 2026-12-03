@@ -13,7 +13,8 @@ pub mod transcript;
 
 pub use clip::{ClipCandidate, CropBox, CropKeyframe, WordTimestamp};
 pub use config::{
-    AiProviderConfig, AppConfig, ExportSettings, ProxyProfile, ReframeMode, SubtitleStyle,
+    AiProviderConfig, AppConfig, ExportSettings, ProxyProfile, ReframeMode, SubtitlePreset,
+    SubtitleStyle,
 };
 pub use error::{TattaError, TattaResult};
 pub use job::{JobId, JobProgressEvent, JobStage, JobStatus, ProgressSink};

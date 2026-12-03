@@ -16,11 +16,23 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 ort = { version = "=2.0.0-rc.10", optional = true }
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+
+# Keychain OS (opsional, fitur `keyring`): Secret Service di Linux, Keychain di macOS,
+# Credential Manager di Windows. Crypto murni Rust agar tidak butuh OpenSSL.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", optional = true, default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", optional = true, default-features = false, features = ["apple-native"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", optional = true, default-features = false, features = ["windows-native"] }
 
 [features]
 default = []
 # Inferensi wajah ONNX (UltraFace) lewat ONNX Runtime. Mengunduh runtime saat build.
 onnx = ["dep:ort"]
+# Penyimpanan API key di keychain OS (`KeyringStore`), dipakai aplikasi desktop (M4).
+keyring = ["dep:keyring"]
 
 [dev-dependencies]
 tatta-testkit.workspace = true

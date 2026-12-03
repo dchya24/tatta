@@ -3,6 +3,7 @@
 #   scripts/setup-models.sh whisper   # clone + build whisper.cpp -> tools/whisper.cpp
 #   scripts/setup-models.sh model     # unduh model ggml (default large-v3-turbo-q5_0, ~570 MB)
 #   scripts/setup-models.sh face      # unduh UltraFace RFB-320 (opsional, ~1 MB)
+#   scripts/setup-models.sh ytdlp     # pasang yt-dlp ke tools/yt-dlp-venv (butuh uv)
 #   scripts/setup-models.sh all
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,10 +27,17 @@ face() {
   curl -fL -o "$root/models/version-RFB-320.onnx" \
     "https://github.com/onnx/models/raw/main/validated/vision/body_analysis/ultraface/models/version-RFB-320.onnx"
 }
+ytdlp() {
+  command -v uv >/dev/null || { echo "uv tidak ditemukan (https://docs.astral.sh/uv/)" >&2; exit 1; }
+  uv venv -q "$root/tools/yt-dlp-venv"
+  uv pip install -q --python "$root/tools/yt-dlp-venv/bin/python" --upgrade yt-dlp
+  "$root/tools/yt-dlp-venv/bin/yt-dlp" --version
+}
 case "${1:-all}" in
+  ytdlp) ytdlp ;;
   whisper) whisper ;;
   model) model ;;
   face) face ;;
   all) whisper; model ;;
-  *) echo "pakai: $0 {whisper|model|face|all}" >&2; exit 2 ;;
+  *) echo "pakai: $0 {whisper|model|ytdlp|face|all}" >&2; exit 2 ;;
 esac

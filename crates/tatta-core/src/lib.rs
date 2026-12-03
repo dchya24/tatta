@@ -8,6 +8,8 @@ pub mod media;
 pub mod pipeline;
 pub mod reframe;
 pub mod render;
+pub mod secrets;
+pub mod store;
 pub mod tools;
 pub mod transcribe;
 pub mod vision;

@@ -117,7 +117,10 @@ fn options(
         subtitle_style: SubtitleStyle::default(),
         reframe,
         render: true,
-        reuse_work: false,
+        resume: false,
+        curator_id: String::new(),
+        transcriber_id: String::new(),
+        encoder: tatta_core::media::encoder::VideoEncoder::Software,
     }
 }
 
@@ -176,6 +179,7 @@ async fn m2_pipeline_with_subtitles_no_reframe() {
     let ctx = JobContext {
         job_id: "e2e".into(),
         sink: &sink,
+        store: None,
     };
     let opts = options(&dir, input, burn, None);
     let curator = FakeCurator {
@@ -232,6 +236,7 @@ async fn pipeline_without_transcriber_skips_subtitles() {
     let ctx = JobContext {
         job_id: "e2e".into(),
         sink: &sink,
+        store: None,
     };
     let opts = options(&dir, input, true, None); // subtitle diminta, tanpa transkrip
     let curator = FakeCurator {
@@ -258,6 +263,7 @@ async fn reframe_crop_follows_subject_and_outputs_9x16() {
     let ctx = JobContext {
         job_id: "e2e".into(),
         sink: &sink,
+        store: None,
     };
     let opts = options(
         &dir,
@@ -313,6 +319,7 @@ async fn auto_mode_without_faces_falls_back_to_blur_fit() {
     let ctx = JobContext {
         job_id: "e2e".into(),
         sink: &sink,
+        store: None,
     };
     let opts = options(&dir, input, false, Some(ReframeConfig::default())); // Auto
     let curator = FakeCurator {
@@ -351,6 +358,7 @@ async fn reframe_without_detector_uses_blur_fit_with_subtitles() {
     let ctx = JobContext {
         job_id: "e2e".into(),
         sink: &sink,
+        store: None,
     };
     let opts = options(&dir, input, true, Some(ReframeConfig::default()));
     let curator = FakeCurator {
@@ -370,14 +378,32 @@ async fn reframe_without_detector_uses_blur_fit_with_subtitles() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[tokio::test]
-async fn reuse_work_skips_transcription_when_fresh() {
-    if !ffmpeg_has("-encoders", "libx264") {
-        return;
+/// Curator yang selalu gagal: membuktikan kurasi tidak dipanggil saat resume dari checkpoint.
+struct FailingCurator;
+
+#[async_trait::async_trait]
+impl tatta_ai::ClipCuratorProvider for FailingCurator {
+    fn capabilities(&self) -> tatta_ai::ProviderCapabilities {
+        tatta_ai::ProviderCapabilities {
+            native_video: true,
+            native_audio: true,
+            max_context_tokens: 1,
+        }
     }
-    let dir = tmp("reuse");
-    let input = make_source(&dir, false);
-    let seg = |text: &str| Transcript {
+
+    async fn curate(
+        &self,
+        _req: tatta_ai::CurateRequest,
+        _progress: &dyn tatta_types::ProgressSink,
+    ) -> Result<Vec<ClipCandidate>, tatta_ai::AiError> {
+        Err(tatta_ai::AiError::Network(
+            "curator tidak boleh dipanggil".into(),
+        ))
+    }
+}
+
+fn transcript_with(text: &str) -> Transcript {
+    Transcript {
         language: Some("id".into()),
         segments: vec![TranscriptSegment {
             start_ms: 2_500,
@@ -385,50 +411,184 @@ async fn reuse_work_skips_transcription_when_fresh() {
             text: text.into(),
             words: words(),
         }],
-    };
+    }
+}
+
+#[tokio::test]
+async fn resume_skips_unchanged_stages_and_invalidates_on_change() {
+    use tatta_core::store::SqliteStore;
+    if !ffmpeg_has("-encoders", "libx264") {
+        return;
+    }
+    let dir = tmp("resume");
+    let input = make_source(&dir, false);
+    let store = SqliteStore::open_in_memory().unwrap();
     let sink = CollectingSink::default();
     let ctx = JobContext {
         job_id: "e2e".into(),
         sink: &sink,
+        store: Some(&store),
     };
     let mut opts = options(&dir, input, false, None);
     opts.render = false;
     opts.language = Some("id".into());
-    let curator = FakeCurator {
+    let fake = FakeCurator {
         clips: vec![candidate()],
     };
 
-    let first = FakeTranscriber {
-        transcript: seg("pertama"),
+    // Job baru: semuanya dikerjakan dan di-checkpoint.
+    let t1 = FakeTranscriber {
+        transcript: transcript_with("pertama"),
     };
-    run_clip_job(&ctx, &opts, &curator, Some(&first), None)
+    run_clip_job(&ctx, &opts, &fake, Some(&t1), None)
         .await
         .unwrap();
 
-    // Tanpa reuse: transkriber kedua dipakai.
-    let second = FakeTranscriber {
-        transcript: seg("kedua"),
+    // Tanpa resume: checkpoint dibuang, transkriber baru dipakai.
+    let t2 = FakeTranscriber {
+        transcript: transcript_with("kedua"),
     };
-    let r = run_clip_job(&ctx, &opts, &curator, Some(&second), None)
-        .await
-        .unwrap();
-    assert_eq!(r.transcript.segments[0].text, "kedua");
-
-    // Dengan reuse: transkrip cache ("kedua") dipakai, transkriber ketiga diabaikan.
-    opts.reuse_work = true;
-    let third = FakeTranscriber {
-        transcript: seg("ketiga"),
-    };
-    let r = run_clip_job(&ctx, &opts, &curator, Some(&third), None)
+    let r = run_clip_job(&ctx, &opts, &fake, Some(&t2), None)
         .await
         .unwrap();
     assert_eq!(r.transcript.segments[0].text, "kedua");
 
-    // Bahasa berbeda membatalkan cache.
+    // Resume: transkrip DAN kurasi diambil dari checkpoint; curator yang gagal tak dipanggil.
+    opts.resume = true;
+    let t3 = FakeTranscriber {
+        transcript: transcript_with("ketiga"),
+    };
+    let r = run_clip_job(&ctx, &opts, &FailingCurator, Some(&t3), None)
+        .await
+        .unwrap();
+    assert_eq!(r.transcript.segments[0].text, "kedua");
+    assert_eq!(r.candidates.len(), 1);
+
+    // Bahasa berubah: transkripsi dan kurasi diulang.
     opts.language = Some("en".into());
-    let r = run_clip_job(&ctx, &opts, &curator, Some(&third), None)
+    let r = run_clip_job(&ctx, &opts, &fake, Some(&t3), None)
         .await
         .unwrap();
     assert_eq!(r.transcript.segments[0].text, "ketiga");
+    assert!(
+        run_clip_job(&ctx, &opts, &FailingCurator, Some(&t3), None)
+            .await
+            .is_ok()
+    );
+
+    // Jumlah klip berubah: transkrip dipakai ulang, tetapi kurasi harus diulang (gagal di sini).
+    opts.clip_count = 2;
+    let err = run_clip_job(&ctx, &opts, &FailingCurator, Some(&t3), None)
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("curator tidak boleh dipanggil"),
+        "{err}"
+    );
+    let job = tatta_core::store::JobStore::job(&store, "e2e")
+        .unwrap()
+        .unwrap();
+    assert_eq!(job.status, tatta_types::JobStatus::Failed);
+    assert!(job.error.unwrap_or_default().contains("curator"));
+
+    // Ganti identitas curator (model) juga membatalkan kurasi tersimpan.
+    opts.clip_count = 3;
+    opts.curator_id = "model-a".into();
+    run_clip_job(&ctx, &opts, &fake, Some(&t3), None)
+        .await
+        .unwrap();
+    opts.curator_id = "model-b".into();
+    assert!(
+        run_clip_job(&ctx, &opts, &FailingCurator, Some(&t3), None)
+            .await
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn resume_skips_already_rendered_clips_and_rerenders_on_change() {
+    use tatta_core::store::SqliteStore;
+    if !ffmpeg_has("-encoders", "libx264") {
+        return;
+    }
+    let dir = tmp("resume-render");
+    let input = make_source(&dir, false);
+    let store = SqliteStore::open_in_memory().unwrap();
+    let sink = CollectingSink::default();
+    let ctx = JobContext {
+        job_id: "e2e".into(),
+        sink: &sink,
+        store: Some(&store),
+    };
+    let mut opts = options(&dir, input, false, None);
+    let fake = FakeCurator {
+        clips: vec![candidate()],
+    };
+    let rendered = |sink: &CollectingSink| {
+        sink.events()
+            .iter()
+            .filter(|e| e.stage == JobStage::Render && e.message.starts_with("merender"))
+            .count()
+    };
+
+    let first = run_clip_job(&ctx, &opts, &fake, None, None).await.unwrap();
+    assert!(rendered(&sink) > 0);
+    let out = first.outputs[0].clone();
+    let rendered_before = rendered(&sink);
+
+    // Resume dengan semua masukan sama: klip tidak dirender ulang.
+    opts.resume = true;
+    let second = run_clip_job(&ctx, &opts, &FailingCurator, None, None)
+        .await
+        .unwrap();
+    assert_eq!(second.outputs, vec![out.clone()]);
+    assert_eq!(rendered(&sink), rendered_before, "klip dirender ulang");
+
+    // File keluaran hilang: dirender ulang meski checkpoint ada.
+    std::fs::remove_file(&out).unwrap();
+    run_clip_job(&ctx, &opts, &FailingCurator, None, None)
+        .await
+        .unwrap();
+    assert!(out.is_file());
+    assert!(rendered(&sink) > rendered_before);
+
+    // Opsi render berubah (preset subtitle/reframe): dirender ulang.
+    let before = rendered(&sink);
+    opts.reframe = Some(ReframeConfig {
+        mode: ReframeMode::BlurFit,
+        ..ReframeConfig::default()
+    });
+    run_clip_job(&ctx, &opts, &FailingCurator, None, None)
+        .await
+        .unwrap();
+    assert!(rendered(&sink) > before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Encoder hardware yang gagal (mis. tanpa GPU) harus jatuh ke software, bukan menggagalkan job.
+#[tokio::test]
+async fn forced_hardware_encoder_falls_back_to_software() {
+    if !ffmpeg_has("-encoders", "libx264") {
+        return;
+    }
+    let dir = tmp("hwfallback");
+    let input = make_source(&dir, false);
+    let sink = CollectingSink::default();
+    let ctx = JobContext {
+        job_id: "e2e".into(),
+        sink: &sink,
+        store: None,
+    };
+    let mut opts = options(&dir, input, false, None);
+    opts.encoder = tatta_core::media::encoder::VideoEncoder::Nvenc;
+    let curator = FakeCurator {
+        clips: vec![candidate()],
+    };
+    let result = run_clip_job(&ctx, &opts, &curator, None, None)
+        .await
+        .unwrap();
+    assert_eq!(result.outputs.len(), 1);
+    assert!(result.outputs[0].is_file());
     let _ = std::fs::remove_dir_all(&dir);
 }

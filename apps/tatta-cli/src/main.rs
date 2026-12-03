@@ -2,19 +2,20 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use tatta_ai::{GeminiProvider, TranscriptionProvider};
+use tatta_ai::{AiError, DEFAULT_MODEL, GeminiProvider, TranscriptionProvider};
+use tatta_core::ingest::youtube::{self, DEFAULT_YTDLP_BIN, YtDlp};
+use tatta_core::media::encoder::{self, VideoEncoder};
 use tatta_core::pipeline::{ClipJobOptions, JobContext, run_clip_job};
 use tatta_core::reframe::analyze::ReframeConfig;
+use tatta_core::store::SqliteStore;
 use tatta_core::tools::{OPTIONAL_TOOLS, REQUIRED_TOOLS, probe_tool_at};
 use tatta_core::transcribe::whisper::WhisperCpp;
 use tatta_core::vision::detect::FaceDetector;
 use tatta_types::{
-    JobProgressEvent, ProgressSink, ProxyProfile, ReframeMode, SubtitleStyle, TattaError,
+    JobProgressEvent, ProgressSink, ProxyProfile, ReframeMode, SubtitlePreset, TattaError,
 };
 
 /// Model default; ganti dengan `--model` atau `TATTA_GEMINI_MODEL`.
-/// Periksa daftar model terbaru di https://ai.google.dev/gemini-api/docs/models
-const DEFAULT_MODEL: &str = "gemini-3.5-flash";
 const DEFAULT_WHISPER_BIN: &str = "whisper-cli";
 
 #[derive(Parser)]
@@ -30,11 +31,26 @@ enum Command {
     Doctor,
     /// Kurasi klip dengan Gemini, transkripsi (whisper.cpp), lalu potong dan bakar subtitle (16:9 sampai M3).
     Clip(Box<ClipArgs>),
+    /// Uji API key Gemini dengan satu panggilan kecil (key dibaca dari variabel lingkungan).
+    CheckKey(CheckKeyArgs),
+}
+
+#[derive(Args)]
+struct CheckKeyArgs {
+    /// Model yang diuji.
+    #[arg(long, env = "TATTA_GEMINI_MODEL", default_value = DEFAULT_MODEL)]
+    model: String,
+    /// Nama variabel lingkungan yang berisi API key.
+    #[arg(long, default_value = "GEMINI_API_KEY")]
+    key_env: String,
+    /// Tampilkan juga model yang bisa dipakai untuk kurasi.
+    #[arg(long)]
+    list_models: bool,
 }
 
 #[derive(Args)]
 struct ClipArgs {
-    /// Path file video lokal.
+    /// Path file video lokal atau URL YouTube (diunduh dengan yt-dlp).
     input: PathBuf,
     /// Direktori keluaran (klip, candidates.json, work/).
     #[arg(short, long, default_value = "out")]
@@ -84,18 +100,80 @@ struct ClipArgs {
     /// Jangan membakar subtitle (transkrip tetap dipakai untuk kurasi).
     #[arg(long)]
     no_subtitles: bool,
+    /// Encoder video render. `auto` memakai hardware bila tersedia dan lolos uji.
+    #[arg(long, value_enum, default_value = "auto")]
+    encoder: EncoderArg,
+    /// Preset gaya subtitle.
+    #[arg(long, value_enum, default_value = "classic")]
+    subtitle_style: PresetArg,
     /// Hanya kurasi dan tulis candidates.json, tanpa memotong video.
     #[arg(long)]
     no_render: bool,
-    /// Pakai ulang proxy, audio, dan transkrip di `<out>/work` bila masih segar (retry cepat).
-    #[arg(long)]
-    reuse_work: bool,
+    /// Lanjutkan dari checkpoint di `<out>/job.db`: stage yang masukannya tidak berubah dilewati
+    /// (termasuk kurasi Gemini dan klip yang sudah dirender).
+    #[arg(long, alias = "reuse-work")]
+    resume: bool,
     /// Tinggi proxy analisis (px).
     #[arg(long, default_value_t = 360)]
     proxy_height: u32,
     /// FPS proxy analisis.
     #[arg(long, default_value_t = 1.0)]
     proxy_fps: f32,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum EncoderArg {
+    Auto,
+    Software,
+    Nvenc,
+    Qsv,
+    Amf,
+    Videotoolbox,
+}
+
+impl EncoderArg {
+    async fn resolve(self) -> VideoEncoder {
+        match self {
+            Self::Auto => {
+                let e = encoder::detect_best().await;
+                if e != VideoEncoder::Software {
+                    eprintln!(
+                        "catatan: render memakai encoder hardware {}",
+                        e.ffmpeg_name()
+                    );
+                }
+                e
+            }
+            Self::Software => VideoEncoder::Software,
+            Self::Nvenc => VideoEncoder::Nvenc,
+            Self::Qsv => VideoEncoder::Qsv,
+            Self::Amf => VideoEncoder::Amf,
+            Self::Videotoolbox => VideoEncoder::VideoToolbox,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PresetArg {
+    /// Putih, sorotan kuning, outline tebal.
+    Classic,
+    /// Huruf kapital besar, sorotan hijau.
+    Bold,
+    /// Kecil dan tipis, sorotan biru muda.
+    Minimal,
+    /// Teks di atas kotak gelap.
+    Boxed,
+}
+
+impl From<PresetArg> for SubtitlePreset {
+    fn from(a: PresetArg) -> Self {
+        match a {
+            PresetArg::Classic => SubtitlePreset::Classic,
+            PresetArg::Bold => SubtitlePreset::Bold,
+            PresetArg::Minimal => SubtitlePreset::Minimal,
+            PresetArg::Boxed => SubtitlePreset::Boxed,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -152,6 +230,13 @@ async fn main() -> ExitCode {
 
     match Cli::parse().command {
         Command::Doctor => doctor(),
+        Command::CheckKey(args) => match check_key(args).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
         Command::Clip(args) => match clip(*args).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
@@ -160,6 +245,32 @@ async fn main() -> ExitCode {
             }
         },
     }
+}
+
+async fn check_key(a: CheckKeyArgs) -> Result<(), TattaError> {
+    let key = std::env::var(&a.key_env)
+        .ok()
+        .filter(|k| !k.trim().is_empty())
+        .ok_or_else(|| TattaError::InvalidInput(format!("variabel {} belum diatur", a.key_env)))?;
+    let provider = GeminiProvider::new(key, &a.model);
+    let started = std::time::Instant::now();
+    let info = provider.test_connection().await.map_err(|e| match e {
+        AiError::Auth => {
+            TattaError::Ai("API key ditolak (tidak valid atau tidak punya akses)".into())
+        }
+        other => TattaError::from(other),
+    })?;
+    println!(
+        "koneksi OK: model {} menjawab dalam {:.1} dtk",
+        info.model,
+        started.elapsed().as_secs_f32()
+    );
+    if a.list_models {
+        for m in provider.list_models().await? {
+            println!("  {}  ({})", m.id, m.display_name);
+        }
+    }
+    Ok(())
 }
 
 async fn clip(a: ClipArgs) -> Result<(), TattaError> {
@@ -175,12 +286,42 @@ async fn clip(a: ClipArgs) -> Result<(), TattaError> {
 
     let curator = GeminiProvider::new(key, &a.model);
     let sink = StderrSink;
+    let store = SqliteStore::open(&a.out.join("job.db"))?;
     let ctx = JobContext {
         job_id: "cli".into(),
         sink: &sink,
+        store: Some(&store),
+    };
+    // Input URL YouTube: unduh dulu ke <out>/source/source.mp4 (dipakai ulang bila --resume).
+    let input_str = a.input.to_string_lossy().into_owned();
+    let input = if youtube::is_url(&input_str) {
+        let ytdlp = YtDlp::new(
+            std::env::var("TATTA_YTDLP_BIN").unwrap_or_else(|_| DEFAULT_YTDLP_BIN.to_owned()),
+        );
+        let dir = a.out.join("source");
+        let fetched =
+            youtube::fetch_source(&ytdlp, &"cli".into(), &input_str, &dir, a.resume, &sink).await?;
+        let meta = &fetched.meta;
+        eprintln!(
+            "video: {} ({}){}",
+            meta.title,
+            meta.duration_secs
+                .map_or("durasi tidak diketahui".into(), |d| format!("{d:.0} dtk")),
+            meta.uploader
+                .as_deref()
+                .map_or(String::new(), |u| format!(" - {u}"))
+        );
+        fetched.path
+    } else {
+        a.input.clone()
+    };
+    let video_encoder = if a.no_render {
+        VideoEncoder::Software
+    } else {
+        a.encoder.resolve().await
     };
     let opts = ClipJobOptions {
-        input: a.input,
+        input,
         out_dir: a.out,
         clip_count: a.clips,
         min_clip_secs: a.min,
@@ -194,13 +335,21 @@ async fn clip(a: ClipArgs) -> Result<(), TattaError> {
         },
         snap: !a.no_snap,
         subtitles: !a.no_subtitles,
-        subtitle_style: SubtitleStyle::default(),
+        subtitle_style: SubtitlePreset::from(a.subtitle_style).style(),
         reframe: (!a.no_reframe).then(|| ReframeConfig {
             mode: a.reframe.into(),
             ..ReframeConfig::default()
         }),
         render: !a.no_render,
-        reuse_work: a.reuse_work,
+        resume: a.resume,
+        curator_id: a.model.clone(),
+        transcriber_id: a
+            .whisper_model
+            .as_ref()
+            .and_then(|m| m.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        encoder: video_encoder,
     };
     let mut detector: Option<Box<dyn FaceDetector>> = match (&a.face_model, a.no_reframe) {
         (Some(m), false) => Some(make_detector(m)?),
@@ -265,6 +414,7 @@ fn doctor() -> ExitCode {
                 "whisper-cli" => {
                     std::env::var("TATTA_WHISPER_BIN").unwrap_or_else(|_| name.to_string())
                 }
+                "yt-dlp" => std::env::var("TATTA_YTDLP_BIN").unwrap_or_else(|_| name.to_string()),
                 _ => name.to_string(),
             };
             let status = probe_tool_at(name, &bin);

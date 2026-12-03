@@ -5,6 +5,7 @@ use std::path::Path;
 use tatta_types::{ClipCandidate, TattaError, TattaResult};
 
 use super::subtitle::is_safe_filter_filename;
+use crate::media::encoder::VideoEncoder;
 use crate::media::ffmpeg::{arg, run_ffmpeg_in, secs};
 use crate::reframe::filter::VideoGraph;
 
@@ -15,6 +16,7 @@ pub fn cut_args(
     clip: &ClipCandidate,
     out: &Path,
     graph: Option<&VideoGraph>,
+    encoder: VideoEncoder,
 ) -> Vec<String> {
     let mut a: Vec<String> = vec!["-y".into(), "-ss".into(), secs(clip.start_ms)];
     a.extend(["-i".into(), arg(src), "-t".into(), secs(clip.duration_ms())]);
@@ -30,25 +32,11 @@ pub fn cut_args(
         ]),
         None => {}
     }
+    a.extend(encoder.codec_args());
     a.extend(
-        [
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "20",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-movflags",
-            "+faststart",
-        ]
-        .into_iter()
-        .map(String::from),
+        ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+            .into_iter()
+            .map(String::from),
     );
     a.push(arg(out));
     a
@@ -76,6 +64,7 @@ pub async fn cut_clip(
     clip: &ClipCandidate,
     out: &Path,
     graph: Option<&VideoGraph>,
+    encoder: VideoEncoder,
     cwd: Option<&Path>,
     on_percent: impl FnMut(f32),
 ) -> TattaResult<()> {
@@ -83,7 +72,7 @@ pub async fn cut_clip(
     let (src, out) = (abs(src)?, abs(out)?);
     run_ffmpeg_in(
         cwd,
-        &cut_args(&src, clip, &out, graph),
+        &cut_args(&src, clip, &out, graph, encoder),
         Some(clip.duration_ms()),
         on_percent,
     )
@@ -122,7 +111,13 @@ mod tests {
 
     #[test]
     fn cut_args_seek_before_input() {
-        let a = cut_args(Path::new("in.mp4"), &clip(), Path::new("o.mp4"), None);
+        let a = cut_args(
+            Path::new("in.mp4"),
+            &clip(),
+            Path::new("o.mp4"),
+            None,
+            VideoEncoder::Software,
+        );
         let ss = a.iter().position(|x| x == "-ss").unwrap();
         let i = a.iter().position(|x| x == "-i").unwrap();
         assert!(ss < i);
@@ -134,14 +129,26 @@ mod tests {
     #[test]
     fn simple_graph_uses_vf() {
         let g = VideoGraph::Simple("ass=a.ass".into());
-        let a = cut_args(Path::new("in.mp4"), &clip(), Path::new("o.mp4"), Some(&g));
+        let a = cut_args(
+            Path::new("in.mp4"),
+            &clip(),
+            Path::new("o.mp4"),
+            Some(&g),
+            VideoEncoder::Software,
+        );
         assert!(a.windows(2).any(|w| w == ["-vf", "ass=a.ass"]));
     }
 
     #[test]
     fn complex_graph_maps_v_and_optional_audio() {
         let g = VideoGraph::Complex("[0:v]null[v]".into());
-        let a = cut_args(Path::new("in.mp4"), &clip(), Path::new("o.mp4"), Some(&g));
+        let a = cut_args(
+            Path::new("in.mp4"),
+            &clip(),
+            Path::new("o.mp4"),
+            Some(&g),
+            VideoEncoder::Software,
+        );
         assert!(
             a.windows(2)
                 .any(|w| w == ["-filter_complex", "[0:v]null[v]"])
