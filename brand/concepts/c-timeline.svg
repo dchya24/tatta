@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Tatta logo, konsep C: tiga batang linimasa dengan tombol putar">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c9bff"/><stop offset="1" stop-color="#2447c9"/></linearGradient></defs>
+<rect width="512" height="512" rx="112" fill="url(#bg)"/>
+<rect x="104" y="172" width="80" height="168" rx="28" fill="#fff" fill-opacity=".6"/>
+<rect x="216" y="108" width="80" height="296" rx="28" fill="#fff"/>
+<rect x="328" y="148" width="80" height="216" rx="28" fill="#fff" fill-opacity=".6"/>
+<path d="M240 232 L240 280 L278 256 Z" fill="#2447c9" stroke="#2447c9" stroke-width="12" stroke-linejoin="round"/>
+</svg>

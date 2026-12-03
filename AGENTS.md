@@ -1,7 +1,8 @@
 # AGENTS.md
 
 Panduan untuk agen AI dan kontributor yang mengerjakan **Tatta**: aplikasi AI video clipper
-(video panjang → klip vertikal 9:16). Spesifikasi produk lengkap ada di [PRD.md](PRD.md). Jika
+(video panjang → klip vertikal 9:16). Spesifikasi produk lengkap ada di [PRD.md](PRD.md); panduan visual (logo, warna, tipografi,
+komponen) di [DESIGN.md](DESIGN.md). Token warna hanya boleh lewat variabel CSS, jangan heks langsung. Jika
 kode dan PRD berbeda, tanyakan dulu atau perbarui PRD dalam perubahan yang sama.
 
 ## Status

@@ -5,9 +5,12 @@ import { summaryText } from "./check";
 /** Daftar hasil pemeriksaan sistem dengan perintah pemasangan dan tombol periksa ulang. */
 export function SystemCheckCard({
   title = "Pemeriksaan sistem",
+  level = 1,
   onResult,
 }: {
   title?: string;
+  /** Tingkat judul: 2 bila kartu tampil di bawah halaman yang sudah punya `h1` (satu `h1` per layar). */
+  level?: 1 | 2;
   /** Dipanggil setiap hasil baru (mis. agar halaman Klip membuka blokir). */
   onResult?: (c: SystemCheck) => void;
 }) {
@@ -60,9 +63,10 @@ export function SystemCheckCard({
     }
   };
 
+  const Heading = level === 2 ? "h2" : "h1";
   return (
     <section className="card" aria-labelledby="syscheck-title">
-      <h1 id="syscheck-title">{title}</h1>
+      <Heading id="syscheck-title">{title}</Heading>
       {error && (
         <p className="feedback--error" role="alert">
           {error}

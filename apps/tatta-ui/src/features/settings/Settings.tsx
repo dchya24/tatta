@@ -149,7 +149,7 @@ export function Settings() {
         {feedback?.text ?? ""}
       </p>
     </section>
-    <SystemCheckCard />
+    <SystemCheckCard level={2} />
     </>
   );
 }

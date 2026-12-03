@@ -8,6 +8,7 @@
   --accent-contrast: #ffffff;
   --ok: #1d7a46;
   --error: #b3261e;
+  --warn: #8a5a00;
   --danger: #b3261e;
   --radius: 10px;
   color-scheme: light dark;
@@ -24,6 +25,7 @@
     --accent-contrast: #0e1220;
     --ok: #5ccf8f;
     --error: #ff8a80;
+    --warn: #e0b34a;
     --danger: #ff8a80;
   }
 }
@@ -66,7 +68,8 @@ body {
   padding: 24px;
 }
 
-h1 {
+h1,
+.card h2 {
   margin: 0 0 6px;
   font-size: 20px;
 }
@@ -558,15 +561,15 @@ button.link {
 }
 
 .syscheck__ok > span {
-  color: var(--ok, #4caf50);
+  color: var(--ok);
 }
 
 .syscheck__bad > span {
-  color: var(--danger, #e5534b);
+  color: var(--danger);
 }
 
 .syscheck__warn > span {
-  color: var(--warn, #d4a017);
+  color: var(--warn);
 }
 
 .syscheck__fix {
