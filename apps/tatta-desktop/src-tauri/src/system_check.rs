@@ -17,6 +17,8 @@ pub struct CheckItem {
     pub required: bool,
     /// Dampak bila tidak ada (tampil saat `ok == false`).
     pub impact: &'static str,
+    /// Versi terdeteksi (saat ini hanya yt-dlp).
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -177,7 +179,8 @@ pub struct Facts {
     pub x264: bool,
     pub libass: bool,
     pub whisper: bool,
-    pub ytdlp: bool,
+    /// Versi yt-dlp yang aktif; `None` = tidak ada.
+    pub ytdlp: Option<String>,
     /// `None` = tidak relevan di platform ini (bukan Linux).
     pub gstreamer: Option<bool>,
     pub keychain: bool,
@@ -191,6 +194,7 @@ pub fn assemble(f: &Facts) -> SystemCheck {
             label: "FFmpeg dan ffprobe",
             ok: f.ffmpeg && f.ffprobe,
             required: true,
+            version: None,
             impact: "Tanpa FFmpeg, video tidak bisa dibaca, dipotong, atau dirender.",
         },
         CheckItem {
@@ -198,6 +202,7 @@ pub fn assemble(f: &Facts) -> SystemCheck {
             label: "FFmpeg dengan encoder libx264",
             ok: f.x264,
             required: true,
+            version: None,
             impact: "Render MP4 H.264 gagal (ffmpeg dibangun tanpa libx264).",
         },
         CheckItem {
@@ -205,6 +210,7 @@ pub fn assemble(f: &Facts) -> SystemCheck {
             label: "FFmpeg dengan filter libass",
             ok: f.libass,
             required: false,
+            version: None,
             impact: "Subtitle tidak bisa dibakar ke video.",
         },
         CheckItem {
@@ -212,6 +218,7 @@ pub fn assemble(f: &Facts) -> SystemCheck {
             label: "Keychain sistem (secret service)",
             ok: f.keychain,
             required: true,
+            version: None,
             impact: "API key Gemini tidak bisa disimpan.",
         },
         CheckItem {
@@ -219,13 +226,15 @@ pub fn assemble(f: &Facts) -> SystemCheck {
             label: "Whisper (transkripsi lokal)",
             ok: f.whisper,
             required: false,
+            version: None,
             impact: "Klip dibuat tanpa subtitle.",
         },
         CheckItem {
             id: "ytdlp",
             label: "yt-dlp",
-            ok: f.ytdlp,
+            ok: f.ytdlp.is_some(),
             required: false,
+            version: f.ytdlp.clone(),
             impact: "Impor dari URL YouTube tidak tersedia.",
         },
     ];
@@ -235,6 +244,7 @@ pub fn assemble(f: &Facts) -> SystemCheck {
             label: "Plugin GStreamer (pratinjau video)",
             ok: gst,
             required: false,
+            version: None,
             impact: "Pratinjau klip di aplikasi bisa hitam atau membuat tampilan macet.",
         });
     }
@@ -248,7 +258,7 @@ pub fn assemble(f: &Facts) -> SystemCheck {
 
 /// Mengumpulkan fakta dari mesin ini. `keychain` dan binary whisper/yt-dlp diberikan pemanggil
 /// (lokasinya ditentukan `ToolPaths`, kunci lewat `Settings`).
-pub fn gather(whisper: bool, ytdlp: bool, keychain: bool) -> SystemCheck {
+pub fn gather(whisper: bool, ytdlp: Option<String>, keychain: bool) -> SystemCheck {
     let ffmpeg = tatta_core::tools::probe_tool("ffmpeg").version.is_some();
     let ffprobe = tatta_core::tools::probe_tool("ffprobe").version.is_some();
     let (x264, libass) = if ffmpeg {
@@ -332,7 +342,7 @@ mod tests {
             x264: true,
             libass: true,
             whisper: true,
-            ytdlp: true,
+            ytdlp: Some("2026.11.23".into()),
             gstreamer: Some(true),
             keychain: true,
             family: Family::Arch,
@@ -373,6 +383,21 @@ mod tests {
     }
 
     #[test]
+    fn ytdlp_version_is_reported_and_missing_is_optional() {
+        let a = assemble(&ok_facts());
+        let y = a.items.iter().find(|i| i.id == "ytdlp").unwrap();
+        assert!(y.ok);
+        assert_eq!(y.version.as_deref(), Some("2026.11.23"));
+        let b = assemble(&Facts {
+            ytdlp: None,
+            ..ok_facts()
+        });
+        let y = b.items.iter().find(|i| i.id == "ytdlp").unwrap();
+        assert!(!y.ok && !y.required && y.version.is_none());
+        assert!(b.ready);
+    }
+
+    #[test]
     fn gstreamer_item_absent_off_linux_and_plugins_probe_dirs() {
         let a = assemble(&Facts {
             gstreamer: None,
@@ -395,7 +420,7 @@ mod tests {
     #[test]
     #[ignore = "manual: tergantung mesin"]
     fn print_real() {
-        let c = gather(true, true, true);
+        let c = gather(true, Some("x".into()), true);
         println!("{}", serde_json::to_string_pretty(&c).unwrap());
     }
 }

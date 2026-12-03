@@ -338,6 +338,8 @@ impl JobManager {
 #[derive(Debug, Clone)]
 pub struct ToolPaths {
     pub ytdlp_bin: String,
+    /// `TATTA_YTDLP_BIN` diatur: pilihan eksplisit, tidak digantikan salinan hasil pembaruan.
+    pub ytdlp_pinned: bool,
     pub whisper_bin: String,
     pub whisper_model: Option<PathBuf>,
 }
@@ -399,6 +401,22 @@ fn find_whisper_model(roots: &[PathBuf]) -> Option<PathBuf> {
 }
 
 impl ToolPaths {
+    /// Salinan dengan `ytdlp_bin` diganti yt-dlp hasil pembaruan pengguna di `updated_dir` bila
+    /// ada (kecuali `TATTA_YTDLP_BIN` mengunci pilihan). Dipanggil per job, jadi pembaruan
+    /// langsung berlaku tanpa memulai ulang aplikasi.
+    pub fn with_updated_ytdlp(&self, updated_dir: &Path) -> Self {
+        let mut t = self.clone();
+        if !self.ytdlp_pinned {
+            let p = updated_dir.join(tatta_core::ingest::ytdlp_update::installed_name(
+                std::env::consts::OS,
+            ));
+            if p.is_file() {
+                t.ytdlp_bin = p.to_string_lossy().into_owned();
+            }
+        }
+        t
+    }
+
     /// Dari variabel lingkungan dan pencarian di `extra_roots` (mis. folder resource aplikasi hasil bundling)
     /// dicari lebih dulu.
     pub fn from_env_with(extra_roots: &[PathBuf]) -> Self {
@@ -418,6 +436,7 @@ impl ToolPaths {
         let var = |k: &str| get(k).filter(|v| !v.trim().is_empty());
         let as_string = |p: PathBuf| p.to_string_lossy().into_owned();
         Self {
+            ytdlp_pinned: var("TATTA_YTDLP_BIN").is_some(),
             ytdlp_bin: var("TATTA_YTDLP_BIN")
                 .or_else(|| {
                     find_in_roots(
@@ -997,6 +1016,35 @@ mod tests {
     fn touch(p: &Path) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, b"x").unwrap();
+    }
+
+    #[test]
+    fn updated_ytdlp_wins_over_bundled_unless_pinned_by_env() {
+        let app = tmp("upd-app");
+        touch(&app.join("yt-dlp"));
+        let bin = tmp("upd-bin");
+        let base = ToolPaths::resolve(|_| None, std::slice::from_ref(&app));
+        assert!(!base.ytdlp_pinned);
+
+        // Belum ada salinan hasil pembaruan: tetap bawaan.
+        assert_eq!(base.with_updated_ytdlp(&bin).ytdlp_bin, base.ytdlp_bin);
+
+        touch(&bin.join(tatta_core::ingest::ytdlp_update::installed_name(
+            std::env::consts::OS,
+        )));
+        let updated = base.with_updated_ytdlp(&bin);
+        assert_ne!(updated.ytdlp_bin, base.ytdlp_bin);
+        assert!(Path::new(&updated.ytdlp_bin).starts_with(&bin));
+
+        // Variabel lingkungan mengunci pilihan.
+        let pinned = ToolPaths::resolve(
+            |k| (k == "TATTA_YTDLP_BIN").then(|| "/opt/yt-dlp".to_owned()),
+            std::slice::from_ref(&app),
+        );
+        assert!(pinned.ytdlp_pinned);
+        assert_eq!(pinned.with_updated_ytdlp(&bin).ytdlp_bin, "/opt/yt-dlp");
+        let _ = std::fs::remove_dir_all(app);
+        let _ = std::fs::remove_dir_all(bin);
     }
 
     #[test]

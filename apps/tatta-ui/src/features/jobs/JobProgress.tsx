@@ -1,4 +1,5 @@
 import { describeError } from "../../transport";
+import { looksLikeYtdlpFailure } from "../setup/check";
 import { formatClock } from "./form";
 import { overallPercent, STAGE_LABEL, STAGES, stageStatus, type JobState } from "./jobState";
 
@@ -90,11 +91,13 @@ export function FailedPanel({
   canResume,
   onResume,
   onBack,
+  onOpenSettings,
 }: {
   error: Parameters<typeof describeError>[0];
   canResume: boolean;
   onResume: () => void;
   onBack: () => void;
+  onOpenSettings?: () => void;
 }) {
   return (
     <section className="card" aria-labelledby="fail-title">
@@ -102,6 +105,19 @@ export function FailedPanel({
       <p className="feedback--error" role="alert">
         {describeError(error)}
       </p>
+      {looksLikeYtdlpFailure(error) && (
+        <p className="muted">
+          Impor URL gagal. yt-dlp mungkin usang terhadap perubahan YouTube; perbarui di Pengaturan, lalu coba lagi.
+          {onOpenSettings && (
+            <>
+              {" "}
+              <button type="button" className="link" onClick={onOpenSettings}>
+                Buka Pengaturan
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {canResume && (
         <p className="muted">Hasil tahap yang sudah selesai tersimpan; melanjutkan tidak mengulangnya.</p>
       )}

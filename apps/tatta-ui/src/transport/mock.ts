@@ -40,6 +40,7 @@ export function createMockTransport(opts: MockOptions | number = {}): TattaTrans
   const active = new Map<string, { cancel: () => void }>();
   const projects = new Map<string, ProjectView>();
   const createdAt = new Map<string, number>();
+  let ytdlpVersion = "2026.11.23";
   const SOURCE_MS = 1_800_000;
 
   const makeClip = (c: CandidateInfo, i: number, projectId: string): ClipView => ({
@@ -107,14 +108,21 @@ export function createMockTransport(opts: MockOptions | number = {}): TattaTrans
       await delay(latencyMs / 2);
       return { ffmpeg: true, ffprobe: true, whisperBinary: true, whisperModel: false, ytdlp: true };
     },
+    async updateYtdlp(): Promise<string> {
+      await delay(latencyMs * 2);
+      ytdlpVersion = "2026.12.03 (diperbarui)";
+      return "2026.12.03";
+    },
     async systemCheck(): Promise<SystemCheck> {
       await delay(latencyMs / 2);
       const blocked = setup === "blocked";
       const items = [
-        { id: "ffmpeg", label: "FFmpeg dan ffprobe", ok: !blocked, required: true, impact: "Tanpa FFmpeg, video tidak bisa dibaca, dipotong, atau dirender." },
-        { id: "x264", label: "FFmpeg dengan encoder libx264", ok: !blocked, required: true, impact: "Render MP4 H.264 gagal (ffmpeg dibangun tanpa libx264)." },
-        { id: "keychain", label: "Keychain sistem (secret service)", ok: true, required: true, impact: "API key Gemini tidak bisa disimpan." },
-        { id: "gstreamer", label: "Plugin GStreamer (pratinjau video)", ok: false, required: false, impact: "Pratinjau klip di aplikasi bisa hitam atau membuat tampilan macet." },
+        { id: "ffmpeg", label: "FFmpeg dan ffprobe", ok: !blocked, required: true, version: null, impact: "Tanpa FFmpeg, video tidak bisa dibaca, dipotong, atau dirender." },
+        { id: "x264", label: "FFmpeg dengan encoder libx264", ok: !blocked, required: true, version: null, impact: "Render MP4 H.264 gagal (ffmpeg dibangun tanpa libx264)." },
+        { id: "keychain", label: "Keychain sistem (secret service)", ok: true, required: true, version: null, impact: "API key Gemini tidak bisa disimpan." },
+        { id: "ytdlp", label: "yt-dlp", ok: true, required: false, version: ytdlpVersion, impact: "Impor dari URL YouTube tidak tersedia." },
+        { id: "gstreamer", label: "Plugin GStreamer (pratinjau video)", ok: false, required: false, version: null,
+ impact: "Pratinjau klip di aplikasi bisa hitam atau membuat tampilan macet." },
       ];
       return {
         items,

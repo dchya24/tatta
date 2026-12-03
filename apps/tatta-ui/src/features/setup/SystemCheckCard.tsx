@@ -15,6 +15,8 @@ export function SystemCheckCard({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updateNote, setUpdateNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const run = useCallback(async () => {
     setBusy(true);
@@ -33,6 +35,20 @@ export function SystemCheckCard({
   useEffect(() => {
     void run();
   }, [run]);
+
+  const updateYtdlp = async () => {
+    setUpdating(true);
+    setUpdateNote(null);
+    try {
+      const v = await transport.updateYtdlp();
+      setUpdateNote({ ok: true, text: `yt-dlp diperbarui ke ${v}.` });
+      await run();
+    } catch (e) {
+      setUpdateNote({ ok: false, text: describeError(e) });
+    } finally {
+      setUpdating(false);
+    }
+  };
 
   const copy = async (text: string) => {
     try {
@@ -64,6 +80,7 @@ export function SystemCheckCard({
                 <span aria-hidden="true">{i.ok ? "✓" : i.required ? "✕" : "!"}</span>
                 <div>
                   <strong>{i.label}</strong>
+                  {i.ok && i.version && <span className="muted"> · versi {i.version}</span>}
                   {!i.ok && (
                     <p className="muted">
                       {i.required ? "Wajib. " : "Opsional. "}
@@ -86,6 +103,24 @@ export function SystemCheckCard({
             </div>
           )}
         </>
+      )}
+      {check && (
+        <div className="syscheck__fix">
+          <p className="muted">
+            yt-dlp perlu diperbarui berkala agar impor YouTube tetap jalan. Pembaruan mengunduh rilis resmi dari
+            GitHub dan memverifikasi checksum-nya; hanya berjalan saat Anda menekan tombol ini.
+          </p>
+          <div className="row actions">
+            <button type="button" onClick={() => void updateYtdlp()} disabled={updating || busy}>
+              {updating ? "Memperbarui…" : "Perbarui yt-dlp"}
+            </button>
+          </div>
+          {updateNote && (
+            <p className={updateNote.ok ? "feedback--ok" : "feedback--error"} role={updateNote.ok ? "status" : "alert"}>
+              {updateNote.text}
+            </p>
+          )}
+        </div>
       )}
       <div className="row actions">
         <button type="button" className="primary" onClick={() => void run()} disabled={busy}>

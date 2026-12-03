@@ -114,6 +114,8 @@ pub async fn list_models(settings: Shared<'_>) -> Result<Vec<ModelDto>, TattaErr
 /// Lokasi data aplikasi.
 pub struct AppPaths {
     pub projects_dir: PathBuf,
+    /// Alat hasil pembaruan pengguna (yt-dlp), lebih diutamakan daripada bawaan paket.
+    pub bin_dir: PathBuf,
 }
 
 #[derive(Serialize)]
@@ -134,8 +136,11 @@ pub struct ToolsStatusDto {
 }
 
 #[tauri::command]
-pub async fn tools_status(tools: State<'_, ToolPaths>) -> Result<ToolsStatusDto, TattaError> {
-    let t = tools.inner().clone();
+pub async fn tools_status(
+    tools: State<'_, ToolPaths>,
+    paths: State<'_, AppPaths>,
+) -> Result<ToolsStatusDto, TattaError> {
+    let t = tools.with_updated_ytdlp(&paths.bin_dir);
     blocking(move || {
         let ok = |name: &str, bin: &str| probe_tool_at(name, bin).version.is_some();
         Ok(ToolsStatusDto {
@@ -149,20 +154,42 @@ pub async fn tools_status(tools: State<'_, ToolPaths>) -> Result<ToolsStatusDto,
     .await
 }
 
+/// Memperbarui yt-dlp ke rilis resmi terbaru (hanya atas permintaan pengguna). Mengembalikan
+/// versi yang terpasang. Job yang sedang berjalan tetap memakai biner lama.
+#[tauri::command]
+pub async fn update_ytdlp(paths: State<'_, AppPaths>) -> Result<String, TattaError> {
+    let (_, version) = tatta_core::ingest::ytdlp_update::download_latest(
+        &paths.bin_dir,
+        tatta_core::ingest::ytdlp_update::LATEST_BASE_URL,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    )
+    .await?;
+    Ok(version)
+}
+
 /// Pemeriksaan kesiapan sistem untuk layar Persiapan.
 #[tauri::command]
 pub async fn system_check(
     settings: Shared<'_>,
     tools: State<'_, ToolPaths>,
+    paths: State<'_, AppPaths>,
 ) -> Result<crate::system_check::SystemCheck, TattaError> {
     let s = settings.inner().clone();
-    let t = tools.inner().clone();
+    let t = tools.with_updated_ytdlp(&paths.bin_dir);
+    let updated = t.ytdlp_bin != tools.ytdlp_bin;
     blocking(move || {
         let whisper = probe_tool_at("whisper-cli", &t.whisper_bin)
             .version
             .is_some()
             && t.whisper_model.is_some();
-        let ytdlp = probe_tool_at("yt-dlp", &t.ytdlp_bin).version.is_some();
+        let ytdlp = probe_tool_at("yt-dlp", &t.ytdlp_bin).version.map(|v| {
+            if updated {
+                format!("{v} (diperbarui)")
+            } else {
+                v
+            }
+        });
         Ok(crate::system_check::gather(
             whisper,
             ytdlp,
@@ -217,7 +244,7 @@ pub async fn start_job(
         job: job.clone(),
         model,
         curator,
-        tools: tools.inner().clone(),
+        tools: tools.with_updated_ytdlp(&paths.bin_dir),
         encoder,
     };
     let run_sender = sender.clone();

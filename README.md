@@ -114,7 +114,9 @@ Paket `.deb` (terverifikasi) dan `.rpm` (belum dibangun) mendeklarasikan depende
 (`tauri.bundle.conf.json`); paket pacman belum ada (crate `tauri-build` 2.11 belum mengenal blok `pacman`). Saat
 aplikasi dibuka, layar **Persiapan** memeriksa semuanya dan menampilkan perintah pemasangan untuk
 distro Anda; hasil yang sama ada di tab Pengaturan ("Pemeriksaan sistem"). API key Gemini diisi
-sendiri di Pengaturan (BYOK).
+sendiri di Pengaturan (BYOK). yt-dlp bawaan paket bisa diperbarui dari Pengaturan (tombol
+"Perbarui yt-dlp": unduh rilis resmi, verifikasi checksum, disimpan di folder data aplikasi);
+impor URL yang gagal karena yt-dlp usang menampilkan sarannya.
 
 ## Aplikasi desktop (M4, dalam pengerjaan)
 

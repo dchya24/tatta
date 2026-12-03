@@ -40,7 +40,11 @@ pub fn run() {
             let media = media::MediaServer::start(projects_dir.clone())
                 .map_err(|e| format!("server media gagal dimulai: {e}"))?;
             app.manage(media);
-            app.manage(AppPaths { projects_dir });
+            let bin_dir = app.path().app_data_dir()?.join("bin");
+            app.manage(AppPaths {
+                projects_dir,
+                bin_dir,
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -52,6 +56,7 @@ pub fn run() {
             commands::list_models,
             commands::tools_status,
             commands::system_check,
+            commands::update_ytdlp,
             commands::pick_video,
             commands::start_job,
             commands::cancel_job,

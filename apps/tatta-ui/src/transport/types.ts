@@ -152,6 +152,8 @@ export interface CheckItem {
   required: boolean;
   /** Dampak bila tidak ada. */
   impact: string;
+  /** Versi terdeteksi (saat ini hanya yt-dlp), atau `null`. */
+  version: string | null;
 }
 
 export interface SystemCheck {
@@ -178,6 +180,8 @@ export interface TattaTransport {
   testConnection(model: string): Promise<ConnectionInfo>;
   listModels(): Promise<ModelInfo[]>;
   toolsStatus(): Promise<ToolsStatus>;
+  /** Memperbarui yt-dlp ke rilis resmi terbaru; mengembalikan versi terpasang. */
+  updateYtdlp(): Promise<string>;
   /** Pemeriksaan kesiapan sistem untuk layar Persiapan. */
   systemCheck(): Promise<SystemCheck>;
   /** Dialog pemilih file native; `null` bila dibatalkan. */

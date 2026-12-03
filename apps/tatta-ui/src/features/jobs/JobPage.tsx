@@ -40,7 +40,15 @@ export function JobPage({ active, onOpenSettings }: { active: boolean; onOpenSet
         />
       );
     case "failed":
-      return <FailedPanel error={state.error} canResume={canResume} onResume={() => void resume()} onBack={reset} />;
+      return (
+        <FailedPanel
+          error={state.error}
+          canResume={canResume}
+          onResume={() => void resume()}
+          onBack={reset}
+          onOpenSettings={onOpenSettings}
+        />
+      );
     case "cancelled":
       return <CancelledPanel canResume={canResume} onResume={() => void resume()} onBack={reset} />;
     case "idle":

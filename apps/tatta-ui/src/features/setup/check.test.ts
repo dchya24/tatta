@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CheckItem, SystemCheck } from "../../transport";
-import { blockingItems, optionalGaps, summaryText } from "./check";
+import { blockingItems, looksLikeYtdlpFailure, optionalGaps, summaryText } from "./check";
 
-const item = (id: string, ok: boolean, required: boolean): CheckItem => ({ id, label: id, ok, required, impact: "x" });
+const item = (id: string, ok: boolean, required: boolean): CheckItem => ({ id, label: id, ok, required, impact: "x", version: null });
 const mk = (items: CheckItem[]): SystemCheck => ({
   items,
   ready: items.every((i) => i.ok || !i.required),
@@ -22,5 +22,12 @@ describe("system check helpers", () => {
       "Siap dipakai; 1 komponen opsional belum ada",
     );
     expect(summaryText(mk([item("a", true, true)]))).toBe("Semua komponen siap");
+  });
+
+  it("recognizes yt-dlp failures so the UI can suggest updating it", () => {
+    expect(looksLikeYtdlpFailure({ kind: "external_tool", message: "yt-dlp gagal: ERROR: Unable to extract" })).toBe(true);
+    expect(looksLikeYtdlpFailure({ kind: "external_tool", message: "ffmpeg gagal: x" })).toBe(false);
+    expect(looksLikeYtdlpFailure({ kind: "ai", message: "yt-dlp" })).toBe(false);
+    expect(looksLikeYtdlpFailure({ kind: "external_tool" })).toBe(false);
   });
 });

@@ -131,6 +131,12 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
   perintah pemasangan per distro. Pemeriksaan teruji di mesin ini (semua hijau); `Depends`/`Recommends` `.deb` terverifikasi di
   metadata paket; `rpm` belum dibangun, dan layar Persiapan belum dilihat di jendela Tauri asli. Dialog pilih folder ekspor belum diuji
   di jendela asli.
+- Pembaruan yt-dlp (`ingest/ytdlp_update.rs`): unduh biner mandiri resmi ke `<app data>/bin`,
+  verifikasi SHA-256 dari `SHA2-256SUMS` rilis yang sama, uji `--version`, pasang atomik; dipilih
+  lebih dulu daripada bawaan paket kecuali `TATTA_YTDLP_BIN` diatur. Hanya atas klik pengguna.
+  Terverifikasi: tes dengan server lokal (checksum salah, biner rusak, 404) dan unduhan nyata di
+  Linux x86_64 (2026.11.23). Belum: jalur macOS/Windows/aarch64, tombol di jendela Tauri asli,
+  impor URL YouTube nyata dengan biner hasil pembaruan.
 - Retry Gemini: 6 percobaan, jeda 4/8/16/32/60 dtk, pesan progres tampil di tahap Curate. Belum
   diuji terhadap 503 sungguhan; di free-tier kuota/beban tetap bisa menggagalkan job (pakai resume).
 

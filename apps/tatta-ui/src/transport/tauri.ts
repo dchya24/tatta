@@ -30,6 +30,7 @@ export function createTauriTransport(): TattaTransport {
     testConnection: (model) => invoke<ConnectionInfo>("test_connection", { model }),
     listModels: () => invoke<ModelInfo[]>("list_models"),
     toolsStatus: () => invoke<ToolsStatus>("tools_status"),
+    updateYtdlp: () => invoke<string>("update_ytdlp"),
     systemCheck: () => invoke<SystemCheck>("system_check"),
     pickVideo: () => invoke<string | null>("pick_video"),
     startJob: (request, onEvent) => {
