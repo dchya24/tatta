@@ -233,7 +233,7 @@ Status (per 2026-12-03): ✅ ada dan teruji sebatas yang dicatat · 🚧 kode ad
 | ID | Requirement | Prioritas | Status |
 | :--- | :--- | :--- | :--- |
 | F-01 | Impor video dari file lokal (mp4, mov, mkv, webm) dengan validasi dan metadata | P0 | ✅ |
-| F-02 | Impor dari URL YouTube via yt-dlp dengan progres unduhan | P0 | ✅ CLI; desktop butuh sidecar |
+| F-02 | Impor dari URL YouTube via yt-dlp dengan progres unduhan | P0 | ✅ CLI dan desktop (yt-dlp dibundel, bisa diperbarui) |
 | F-03 | Pengaturan BYOK Gemini (simpan di keychain, tombol uji koneksi) | P0 | ✅ desktop |
 | F-04 | Transkripsi dengan timestamp kata (Whisper lokal) | P0 | ✅ diuji 1 trailer EN |
 | F-05 | Kurasi klip oleh Gemini: N kandidat dengan judul, alasan, skor virality, rentang waktu | P0 | ✅ diuji nyata |
@@ -242,12 +242,12 @@ Status (per 2026-12-03): ✅ ada dan teruji sebatas yang dicatat · 🚧 kode ad
 | F-08 | Auto-reframe 9:16 dengan face tracking dan smoothing | P0 | 🚧 kode; belum diuji footage nyata, belum aktif di desktop |
 | F-09 | Burn-in subtitle word-highlight dengan beberapa preset gaya | P0 | ✅ |
 | F-10 | Render ke MP4 1080×1920 (H.264/AAC) dengan encoder HW bila tersedia | P0 | ✅ |
-| F-11 | Halaman review klip: pratinjau, setujui/tolak, trim in/out, edit teks subtitle | P0 | 🚧 berjalan; belum diuji di jendela asli |
+| F-11 | Halaman review klip: pratinjau, setujui/tolak, trim in/out, edit teks subtitle | P0 | 🚧 pratinjau, setujui/tolak diuji di jendela asli; trim, sunting subtitle, render ulang belum |
 | F-12 | Progres real-time per stage, pembatalan, dan *resume* job | P0 | ✅ resume lewat CLI dan desktop |
-| F-13 | Riwayat proyek (SQLite) dan buka ulang hasil | P1 | ✅ desktop (daftar dari folder proyek, bukan query SQLite) |
+| F-13 | Riwayat proyek (SQLite) dan buka ulang hasil | P1 | ✅ desktop, diuji di jendela asli (daftar dari folder proyek, bukan query SQLite) |
 | F-14 | Mode *blur-background fit* sebagai alternatif crop | P1 | ✅ default di desktop |
 | F-15 | Geser manual crop pada pratinjau (override jalur otomatis) | P1 | ⬜ |
-| F-16 | Ekspor batch + penamaan file dari judul klip | P1 | ✅ desktop (salin klip disetujui ke folder pilihan) |
+| F-16 | Ekspor batch + penamaan file dari judul klip | P1 | ✅ desktop, diuji di jendela asli (salin klip disetujui ke folder pilihan) |
 | F-17 | Estimasi biaya token Gemini sebelum job dijalankan | P1 | ⬜ (ditunda) |
 | F-18 | Provider OpenAI/Claude (Vision + keyframe grid) | P2 | ⬜ |
 | F-19 | Versi Web (Axum + antrean + storage objek + auth) | P2 | ⬜ |
@@ -305,16 +305,16 @@ Set uji dikurasi di `tatta-testkit` dan dijalankan lewat `tatta-cli` sebagai eva
 
 ## 11. Roadmap & Milestone
 
-| Fase | Isi | Kriteria selesai |
-| :--- | :--- | :--- |
-| **M0** Scaffold | Workspace Cargo + pnpm, `tatta-types`, `tatta-testkit`, CI 3 OS, lint/format | `cargo check`/`clippy`/`test` hijau di CI |
-| **M1** Vertical slice (CLI) | file lokal → ffprobe → proxy → Gemini File API → `ClipCandidate` JSON → potong 16:9 dengan FFmpeg | 1 video nyata menghasilkan klip layak tonton; angka token/biaya terukur |
-| **M2** Transkrip & Subtitle | Whisper sidecar, silence-snap, ASS word-highlight, burn-in | WER dan offset memenuhi target pada set uji |
-| **M3** Reframe | Detektor wajah, tracking, subjek aktif, smoothing, fallback blur | Target frame-in-crop tercapai pada podcast 2 orang |
-| **M4** Desktop UI | Tauri + React, transport adapter, Channel progres, review klip, SQLite, resume | Alur end-to-end di 3 OS |
-| **M5** Ingest YouTube | yt-dlp sidecar, update mechanism | URL YouTube berjalan end-to-end |
-| **M6** Hardening & Rilis Beta | Bundling sidecar, signing, auto-update, lisensi, dokumentasi | Installer 3 OS lolos uji manual |
-| **Fase 2** | Provider OpenAI/Claude, Axum/Web, rasio lain, fitur agentic opsional (§3.1) | — |
+| Fase | Isi | Kriteria selesai | Status (2026-12-03): ✅ kriteria terpenuhi · 🚧 fungsi jalan, kriteria belum |
+| :--- | :--- | :--- | :--- |
+| **M0** Scaffold | Workspace Cargo + pnpm, `tatta-types`, `tatta-testkit`, CI 3 OS, lint/format | `cargo check`/`clippy`/`test` hijau di CI | ✅ |
+| **M1** Vertical slice (CLI) | file lokal → ffprobe → proxy → Gemini File API → `ClipCandidate` JSON → potong 16:9 dengan FFmpeg | 1 video nyata menghasilkan klip layak tonton; angka token/biaya terukur | 🚧 fungsi jalan; kriteria belum: angka token/biaya belum terukur |
+| **M2** Transkrip & Subtitle | Whisper sidecar, silence-snap, ASS word-highlight, burn-in | WER dan offset memenuhi target pada set uji | 🚧 fungsi jalan; kriteria belum: WER dan offset belum diukur |
+| **M3** Reframe | Detektor wajah, tracking, subjek aktif, smoothing, fallback blur | Target frame-in-crop tercapai pada podcast 2 orang | 🚧 kode ada; belum diuji footage nyata |
+| **M4** Desktop UI | Tauri + React, transport adapter, Channel progres, review klip, SQLite, resume | Alur end-to-end di 3 OS | 🚧 fungsi jalan di Linux; kriteria belum: macOS/Windows belum diuji |
+| **M5** Ingest YouTube | yt-dlp sidecar, update mechanism | URL YouTube berjalan end-to-end | ✅ URL YouTube berjalan di desktop Linux (dikonfirmasi pengguna) |
+| **M6** Hardening & Rilis Beta | Bundling sidecar, signing, auto-update, lisensi, dokumentasi | Installer 3 OS lolos uji manual | 🚧 `.deb` Linux saja |
+| **Fase 2** | Provider OpenAI/Claude, Axum/Web, rasio lain, fitur agentic opsional (§3.1) | — | ⬜ |
 
 ---
 

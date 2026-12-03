@@ -7,9 +7,25 @@ kode dan PRD berbeda, tanyakan dulu atau perbarui PRD dalam perubahan yang sama.
 
 ## Status
 
-Desktop-first, Gemini-only untuk MVP. Roadmap: M0 scaffold ✅ · M1 vertical slice CLI ✅ ·
-M2 transkrip/silence-snap/subtitle ✅ (diuji 1 trailer EN: whisper.cpp + Gemini asli; belum diuji pada video panjang/Indonesia) ·
-M3 reframe 9:16 ✅ kode (belum diuji dengan model wajah dan footage nyata) · M4 UI Tauri 🚧 (Settings, Job, Review klip, Riwayat proyek, ekspor klip disetujui berjalan; belum diuji di jendela asli) · M5 yt-dlp ✅ (CLI, `ingest/youtube.rs`; sidecar desktop menyusul) · M6 beta.
+Desktop-first, Gemini-only untuk MVP. Posisi per 2026-12-03 (P0 lengkap di kode; sebagian sudah
+diuji pengguna di jendela asli, Linux/CachyOS):
+
+- M0 scaffold ✅ · M1 vertical slice CLI: fungsi jalan, kriteria "token/biaya terukur" belum (ditunda).
+- M2 transkrip, silence-snap, subtitle: fungsi jalan (whisper.cpp + Gemini asli; kurasi video Indonesia 11,7
+  menit berhasil; akurasi kata/WER belum diukur, jadi kriteria M2 belum terpenuhi).
+- M3 reframe 9:16 ✅ kode, belum diuji dengan model wajah dan footage nyata; di desktop belum aktif
+  (selalu blur-fit).
+- M4 UI Tauri: fungsi jalan di Linux (kriteria "3 OS" belum): Settings, Job (file/URL, progres, batal, lanjutkan), Review, Riwayat, ekspor
+  klip disetujui, layar Persiapan. Diuji pengguna di jendela asli: dialog file, kurasi Gemini,
+  Riwayat, pratinjau, setujui, ekspor, pembaruan yt-dlp. Belum di jendela asli: trim, sunting
+  subtitle, render ulang, batalkan, layar Persiapan; macOS/Windows.
+- M5 yt-dlp ✅ (CLI dan desktop Linux; dibundel, bisa diperbarui pengguna).
+- M6 beta 🚧: `.deb` Linux terbangun dengan sidecar dan dependensi terdeklarasi; belum ada signing,
+  auto-update, `.rpm`/paket Arch, macOS/Windows, keputusan lisensi FFmpeg (GPL).
+- Branding ✅: logo konsep B terpasang, panduan di [DESIGN.md](DESIGN.md).
+- Backlog di luar MVP: F-15, F-17, peringatan fps rendah (PRD §7). Verifikasi yang sengaja ditunda
+  sampai P0 selesai (sekarang sudah waktunya): biaya token Gemini dan reframe wajah pada footage nyata.
+
 Web (Axum), provider OpenAI/Claude, dan agent mode (`takka-core`) adalah Fase 2.
 
 ## Peta repo
@@ -111,27 +127,26 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
   sinyal pembicara) adalah tebakan awal; belum disetel pada footage nyata. Detektor UltraFace
   RFB-320 belum dievaluasi terhadap YuNet/SCRFD (PRD §13).
 - Target performa/kualitas di PRD §8 dan §10 adalah perkiraan sampai ada benchmark.
-- Aplikasi desktop (M4): UI diuji di browser (backend tiruan) dan backend lewat tes dan
-  `run_job` sungguhan, tetapi rantai webview → IPC → pipeline belum diuji lewat jendela asli.
-  Pratinjau video lewat protokol asset memakai WebKitGTK di Linux dan butuh plugin GStreamer
-  (`gst-plugins-good` untuk qtdemux/autoaudiosink, `gst-libav` untuk H.264). Tanpa `gst-plugins-good`,
-  membuat elemen `<video>` membuat tampilan hitam (teramati 2026-12-03); pratinjau dimuat hanya saat
-  tombol "Muat pratinjau" diklik. Dengan plugin lengkap, `asset://` dan `blob:` tetap tidak memutar
-  di WebKitGTK (video hitam, `stalled`), jadi pratinjau memakai server http loopback (`media.rs`:
-  127.0.0.1, token acak, cek Host, hanya `projects/<id>/*.mp4`, Range). Terverifikasi: WebKitGTK
-  memutar klip nyata dari server itu (harness di luar aplikasi). Belum: pemutaran di jendela Tauri
-  asli (origin `tauri://localhost` + CSP), macOS/Windows. Reframe wajah di desktop belum aktif (selalu blur-fit). Pencarian
-  alat (`ToolPaths::resolve`) membaca env, checkout pengembangan, lalu sidecar di sebelah executable
-  dan model di folder resource. Bundling (`scripts/prepare-sidecars.sh` + `tauri.bundle.conf.json`)
-  terverifikasi di Linux x86_64 sampai `.deb` (554 MiB): whisper-cli statis jalan, yt-dlp mandiri
-  lolos checksum dan jalan, isi paket sesuai (`/usr/bin/{whisper-cli,yt-dlp}`, model di
-  `/usr/lib/Tatta/models`). Belum dicoba: memasang paket dan menjalankan job dari instalasi,
-  macOS/Windows, signing, auto-update. ffmpeg/ffprobe belum dibundel (dicari lewat PATH); sebagai gantinya paket mendeklarasikan
-  dependensi (deb/rpm di `tauri.bundle.conf.json`; blok `pacman` ditolak `tauri-build` 2.11) dan layar Persiapan (`system_check.rs`)
-  memeriksa ffmpeg+libx264+libass, keychain, plugin GStreamer, whisper, yt-dlp serta menampilkan
-  perintah pemasangan per distro. Pemeriksaan teruji di mesin ini (semua hijau); `Depends`/`Recommends` `.deb` terverifikasi di
-  metadata paket; `rpm` belum dibangun, dan layar Persiapan belum dilihat di jendela Tauri asli. Dialog pilih folder ekspor belum diuji
-  di jendela asli.
+- Aplikasi desktop (M4), Linux:
+  - Pratinjau video: WebKitGTK butuh plugin GStreamer (`gst-plugins-good` untuk qtdemux dan
+    autoaudiosink, `gst-libav` untuk H.264). Tanpa `gst-plugins-good`, membuat elemen `<video>`
+    membuat tampilan hitam (teramati 2026-12-03); pratinjau dimuat hanya saat tombol "Muat
+    pratinjau" diklik. Dengan plugin lengkap pun `asset://` dan `blob:` tidak memutar (video hitam,
+    `stalled`), jadi pratinjau memakai server http loopback (`media.rs`: 127.0.0.1, token acak, cek
+    Host, hanya `projects/<id>/*.mp4`, Range). Dikonfirmasi pengguna: pemutaran lancar di jendela asli.
+  - Dikonfirmasi pengguna di jendela asli: dialog pilih file, kurasi Gemini lalu hasil klip,
+    Riwayat, setujui, ekspor ke folder pilihan, pembaruan yt-dlp. Belum dicoba di jendela asli:
+    trim, sunting subtitle, render ulang, batalkan job, layar Persiapan, dan macOS/Windows.
+  - Pencarian alat (`ToolPaths`): env, checkout pengembangan, sidecar di sebelah executable, model
+    di folder resource, lalu PATH. Bundling (`scripts/prepare-sidecars.sh` +
+    `tauri.bundle.conf.json`) terverifikasi sampai `.deb` (554 MiB): whisper-cli statis dan yt-dlp
+    mandiri (lolos checksum) berjalan; isi paket sesuai (`/usr/bin/{whisper-cli,yt-dlp}`, model di
+    `/usr/lib/Tatta/models`); `Depends`/`Recommends` terverifikasi di metadata. Belum dicoba:
+    memasang paket lalu menjalankan job dari instalasi, `.rpm` (belum dibangun), blok `pacman`
+    (ditolak `tauri-build` 2.11), signing, auto-update.
+  - ffmpeg/ffprobe tidak dibundel (dicari lewat PATH). Layar Persiapan (`system_check.rs`) memeriksa
+    ffmpeg+libx264+libass, keychain, plugin GStreamer, whisper, dan yt-dlp, serta menampilkan
+    perintah pemasangan per distro; teruji di mesin ini (semua hijau).
 - Pembaruan yt-dlp (`ingest/ytdlp_update.rs`): unduh biner mandiri resmi ke `<app data>/bin`,
   verifikasi SHA-256 dari `SHA2-256SUMS` rilis yang sama, uji `--version`, pasang atomik; dipilih
   lebih dulu daripada bawaan paket kecuali `TATTA_YTDLP_BIN` diatur. Hanya atas klik pengguna.

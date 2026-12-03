@@ -19,13 +19,16 @@ kurasi memakai Google Gemini (BYOK, bawa API key sendiri).
 Ingest → Prepare → Transcribe → Curate (Gemini) → Refine → Reframe → Render
 ```
 
+Legenda: ✅ selesai dan teruji sebatas yang tertulis · 🚧 fungsi jalan, verifikasi belum lengkap.
+
 | Tahap | Status | Keterangan |
 | :--- | :--- | :--- |
-| Ingest, Prepare, Curate, Render (potong 16:9) | ✅ M1 | ffprobe, proxy 360p/1fps, Gemini File API |
-| Transcribe, Refine, subtitle | ✅ M2 (kode) | whisper.cpp lokal, silence-snap, ASS word-highlight; diuji dengan whisper.cpp dan Gemini asli pada 1 trailer; timestamp kata perkiraan, belum diuji pada video panjang/Indonesia |
-| Reframe 9:16 | ✅ M3 (kode) | deteksi wajah ONNX, tracking, pembicara aktif, pan halus, fallback blur-fit; belum diuji dengan model/footage nyata |
-| UI desktop | 🚧 M4 | Tauri v2 + React: Settings (BYOK), Job (pilih file/URL, progres, batal, lanjutkan), dan Review klip (pratinjau, setujui/tolak, trim, sunting subtitle, render ulang), Riwayat proyek, dan ekspor klip disetujui ke folder pilihan berjalan; belum diuji di jendela asli |
-| Impor URL YouTube | ✅ F-02 (CLI) | yt-dlp sebagai subprocess; validasi URL ketat; sidecar + pembaruan sendiri di desktop menyusul (M5/M6) |
+| Ingest, Prepare, Curate, Render (potong 16:9) | 🚧 M1 | ffprobe, proxy 360p/1fps, Gemini File API; biaya token belum diukur |
+| Transcribe, Refine, subtitle | 🚧 M2 | whisper.cpp lokal, silence-snap, ASS word-highlight; diuji dengan whisper.cpp dan Gemini asli (trailer EN, kurasi video Indonesia 11,7 menit); timestamp kata perkiraan, akurasi belum diukur |
+| Reframe 9:16 | ✅ M3 (kode) | deteksi wajah ONNX, tracking, pembicara aktif, pan halus, fallback blur-fit; belum diuji dengan model/footage nyata, belum aktif di desktop |
+| UI desktop | 🚧 M4 (Linux) | Tauri v2 + React: Settings (BYOK), Job (file/URL, progres, batal, lanjutkan), Review klip, Riwayat proyek, ekspor klip disetujui, layar Persiapan. Diuji di jendela asli: file, kurasi, riwayat, pratinjau, setujui, ekspor, pembaruan yt-dlp. Belum di jendela asli: trim, sunting subtitle, render ulang, batal; macOS/Windows |
+| Impor URL YouTube | ✅ M5 | yt-dlp dibundel di paket desktop dan bisa diperbarui dari Pengaturan (checksum diverifikasi) |
+| Paket desktop | 🚧 M6 | `.deb` Linux terbangun (sidecar, model, dependensi terdeklarasi); belum: signing, auto-update, `.rpm`/Arch, macOS/Windows, lisensi FFmpeg |
 
 ## Prasyarat
 
