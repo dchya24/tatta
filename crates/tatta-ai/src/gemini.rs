@@ -16,7 +16,8 @@ use crate::provider::{AiError, ClipCuratorProvider, CurateRequest, ProviderCapab
 /// Model default; ganti lewat pengaturan (desktop) atau `--model`/`TATTA_GEMINI_MODEL` (CLI).
 pub const DEFAULT_MODEL: &str = "gemini-3.5-flash";
 pub const DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com";
-const MAX_ATTEMPTS: u32 = 3;
+/// Lonjakan beban Gemini (503) sering bertahan puluhan detik; 6 percobaan ≈ 2 menit total.
+const MAX_ATTEMPTS: u32 = 6;
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -186,7 +187,11 @@ impl GeminiProvider {
     }
 
     /// `generateContent` dengan retry untuk rate-limit, 5xx, dan error jaringan.
-    async fn generate(&self, body: &Value) -> Result<String, AiError> {
+    async fn generate(
+        &self,
+        body: &Value,
+        on_retry: &(dyn Fn(&str) + Sync),
+    ) -> Result<String, AiError> {
         let url = format!(
             "{}/v1beta/models/{}:generateContent",
             self.base_url, self.model
@@ -211,9 +216,10 @@ impl GeminiProvider {
                         AiError::RateLimited {
                             retry_after_secs: Some(s),
                         } => *s,
-                        _ => 2u64.pow(attempt),
+                        _ => backoff_secs(attempt),
                     };
                     tracing::warn!("Gemini gagal ({e}); coba lagi dalam {wait}s");
+                    on_retry(&retry_message(&e, wait, attempt));
                     tokio::time::sleep(Duration::from_secs(wait.min(60))).await;
                 }
                 other => return other,
@@ -260,7 +266,7 @@ impl ClipCuratorProvider for GeminiProvider {
             let body = request_body(&file, &req);
             let mut last_err = None;
             for _ in 0..2 {
-                let text = self.generate(&body).await?;
+                let text = self.generate(&body, &|m| emit(50.0, m)).await?;
                 match prompts::parse_clips(&text, limits) {
                     Ok(clips) => return Ok(clips),
                     Err(e @ AiError::InvalidResponse(_)) => {
@@ -338,6 +344,24 @@ fn extract_text(json: &Value) -> Result<String, AiError> {
         )));
     }
     Ok(text)
+}
+
+/// Pesan progres saat menunggu percobaan ulang (tanpa pola `i/n` agar tidak dikira hitungan klip).
+fn retry_message(e: &AiError, wait: u64, attempt: u32) -> String {
+    let why = match e {
+        AiError::Http { status, .. } if *status >= 500 => "Gemini sedang sibuk",
+        AiError::RateLimited { .. } => "batas kuota Gemini tercapai",
+        _ => "koneksi ke Gemini bermasalah",
+    };
+    format!(
+        "{why}, mencoba lagi dalam {wait} dtk (percobaan {attempt} dari {})",
+        MAX_ATTEMPTS - 1
+    )
+}
+
+/// Jeda eksponensial sebelum percobaan ke-`attempt`+1: 4, 8, 16, 32, 60 dtk.
+fn backoff_secs(attempt: u32) -> u64 {
+    (4u64 << (attempt - 1).min(4)).min(60)
 }
 
 fn retryable(e: &AiError) -> bool {
@@ -542,6 +566,24 @@ mod tests {
             ("files/x", "https://u/x")
         );
         assert!(parse_uploaded(&json!({}), "video/mp4").is_err());
+    }
+
+    #[test]
+    fn retry_message_has_no_clip_counter() {
+        let e = AiError::Http {
+            status: 503,
+            body: "x".into(),
+        };
+        let m = retry_message(&e, 4, 1);
+        assert!(m.contains("sibuk") && m.contains("4 dtk"));
+        assert!(!m.contains('/'));
+    }
+
+    #[test]
+    fn backoff_grows_and_caps() {
+        let v: Vec<u64> = (1..=5).map(backoff_secs).collect();
+        assert_eq!(v, [4, 8, 16, 32, 60]);
+        assert_eq!(backoff_secs(50), 60);
     }
 
     #[test]
