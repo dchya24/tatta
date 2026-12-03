@@ -228,29 +228,30 @@ Kapabilitas dideklarasikan eksplisit sehingga pipeline dapat memilih strategi (k
 ## 7. Functional Requirements
 
 Prioritas: **P0** = wajib MVP, **P1** = diinginkan MVP, **P2** = pasca-MVP.
+Status (per 2026-12-03): ✅ ada dan teruji sebatas yang dicatat · 🚧 kode ada, verifikasi belum lengkap · ⬜ belum dikerjakan. Rincian yang belum diverifikasi ada di [AGENTS.md](AGENTS.md).
 
-| ID | Requirement | Prioritas |
-| :--- | :--- | :--- |
-| F-01 | Impor video dari file lokal (mp4, mov, mkv, webm) dengan validasi dan metadata | P0 |
-| F-02 | Impor dari URL YouTube via yt-dlp dengan progres unduhan | P0 |
-| F-03 | Pengaturan BYOK Gemini (simpan di keychain, tombol uji koneksi) | P0 |
-| F-04 | Transkripsi dengan timestamp kata (Whisper lokal) | P0 |
-| F-05 | Kurasi klip oleh Gemini: N kandidat dengan judul, alasan, skor virality, rentang waktu | P0 |
-| F-06 | Parameter kurasi: jumlah klip, durasi min/maks (default 20–90 dtk), bahasa, instruksi bebas | P0 |
-| F-07 | Silence-snap batas klip agar tidak memotong kata/kalimat | P0 |
-| F-08 | Auto-reframe 9:16 dengan face tracking dan smoothing | P0 |
-| F-09 | Burn-in subtitle word-highlight dengan beberapa preset gaya | P0 |
-| F-10 | Render ke MP4 1080×1920 (H.264/AAC) dengan encoder HW bila tersedia | P0 |
-| F-11 | Halaman review klip: pratinjau, setujui/tolak, trim in/out, edit teks subtitle | P0 |
-| F-12 | Progres real-time per stage, pembatalan, dan *resume* job | P0 |
-| F-13 | Riwayat proyek (SQLite) dan buka ulang hasil | P1 |
-| F-14 | Mode *blur-background fit* sebagai alternatif crop | P1 |
-| F-15 | Geser manual crop pada pratinjau (override jalur otomatis) | P1 |
-| F-16 | Ekspor batch + penamaan file dari judul klip | P1 |
-| F-17 | Estimasi biaya token Gemini sebelum job dijalankan | P1 |
-| F-18 | Provider OpenAI/Claude (Vision + keyframe grid) | P2 |
-| F-19 | Versi Web (Axum + antrean + storage objek + auth) | P2 |
-| F-20 | Rasio 1:1 dan 16:9, intro/outro, watermark | P2 |
+| ID | Requirement | Prioritas | Status |
+| :--- | :--- | :--- | :--- |
+| F-01 | Impor video dari file lokal (mp4, mov, mkv, webm) dengan validasi dan metadata | P0 | ✅ |
+| F-02 | Impor dari URL YouTube via yt-dlp dengan progres unduhan | P0 | ✅ CLI; desktop butuh sidecar |
+| F-03 | Pengaturan BYOK Gemini (simpan di keychain, tombol uji koneksi) | P0 | ✅ desktop |
+| F-04 | Transkripsi dengan timestamp kata (Whisper lokal) | P0 | ✅ diuji 1 trailer EN |
+| F-05 | Kurasi klip oleh Gemini: N kandidat dengan judul, alasan, skor virality, rentang waktu | P0 | ✅ diuji nyata |
+| F-06 | Parameter kurasi: jumlah klip, durasi min/maks (default 20–90 dtk), bahasa, instruksi bebas | P0 | ✅ |
+| F-07 | Silence-snap batas klip agar tidak memotong kata/kalimat | P0 | ✅ |
+| F-08 | Auto-reframe 9:16 dengan face tracking dan smoothing | P0 | 🚧 kode; belum diuji footage nyata, belum aktif di desktop |
+| F-09 | Burn-in subtitle word-highlight dengan beberapa preset gaya | P0 | ✅ |
+| F-10 | Render ke MP4 1080×1920 (H.264/AAC) dengan encoder HW bila tersedia | P0 | ✅ |
+| F-11 | Halaman review klip: pratinjau, setujui/tolak, trim in/out, edit teks subtitle | P0 | 🚧 berjalan; belum diuji di jendela asli |
+| F-12 | Progres real-time per stage, pembatalan, dan *resume* job | P0 | ✅ resume lewat CLI dan desktop |
+| F-13 | Riwayat proyek (SQLite) dan buka ulang hasil | P1 | ✅ desktop (daftar dari folder proyek, bukan query SQLite) |
+| F-14 | Mode *blur-background fit* sebagai alternatif crop | P1 | ✅ default di desktop |
+| F-15 | Geser manual crop pada pratinjau (override jalur otomatis) | P1 | ⬜ |
+| F-16 | Ekspor batch + penamaan file dari judul klip | P1 | ✅ desktop (salin klip disetujui ke folder pilihan) |
+| F-17 | Estimasi biaya token Gemini sebelum job dijalankan | P1 | ⬜ (ditunda) |
+| F-18 | Provider OpenAI/Claude (Vision + keyframe grid) | P2 | ⬜ |
+| F-19 | Versi Web (Axum + antrean + storage objek + auth) | P2 | ⬜ |
+| F-20 | Rasio 1:1 dan 16:9, intro/outro, watermark | P2 | ⬜ |
 
 ---
 

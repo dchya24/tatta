@@ -21,7 +21,7 @@ Ingest → Prepare → Transcribe → Curate (Gemini) → Refine → Reframe →
 | Ingest, Prepare, Curate, Render (potong 16:9) | ✅ M1 | ffprobe, proxy 360p/1fps, Gemini File API |
 | Transcribe, Refine, subtitle | ✅ M2 (kode) | whisper.cpp lokal, silence-snap, ASS word-highlight; diuji dengan whisper.cpp dan Gemini asli pada 1 trailer; timestamp kata perkiraan, belum diuji pada video panjang/Indonesia |
 | Reframe 9:16 | ✅ M3 (kode) | deteksi wajah ONNX, tracking, pembicara aktif, pan halus, fallback blur-fit; belum diuji dengan model/footage nyata |
-| UI desktop | 🚧 M4 | Tauri v2 + React: Settings (BYOK), Job (pilih file/URL, progres, batal, lanjutkan), dan Review klip (pratinjau, setujui/tolak, trim, sunting subtitle, render ulang) berjalan; belum diuji di jendela asli |
+| UI desktop | 🚧 M4 | Tauri v2 + React: Settings (BYOK), Job (pilih file/URL, progres, batal, lanjutkan), dan Review klip (pratinjau, setujui/tolak, trim, sunting subtitle, render ulang), Riwayat proyek, dan ekspor klip disetujui ke folder pilihan berjalan; belum diuji di jendela asli |
 | Impor URL YouTube | ✅ F-02 (CLI) | yt-dlp sebagai subprocess; validasi URL ketat; sidecar + pembaruan sendiri di desktop menyusul (M5/M6) |
 
 ## Prasyarat
@@ -113,11 +113,17 @@ pnpm check:ui && pnpm check:desktop        # typecheck/tes UI, clippy/tes Tauri
 ```
 
 API key disimpan di keychain OS (service `app.tatta.desktop`) dan tidak pernah dikirim ke UI.
-Whisper dan yt-dlp (bundling sidecar menyusul di M6) dicari dengan urutan: variabel
+Whisper dan yt-dlp dicari dengan urutan: variabel
 `TATTA_WHISPER_BIN`, `TATTA_WHISPER_MODEL`, `TATTA_YTDLP_BIN` (menang bila diatur), lalu `tools/`
-dan `models/` hasil `setup-models.sh` di checkout, lalu nama biner di PATH. Jadi tidak perlu
+dan `models/` hasil `setup-models.sh` di checkout, lalu sidecar hasil bundling (sebelah executable;
+model di folder resource; `scripts/prepare-sidecars.sh`, belum diuji), lalu nama biner di PATH. Jadi tidak perlu
 `source scripts/dev-env.sh` untuk desktop. Tanpa model whisper, job tetap jalan tanpa subtitle;
 URL YouTube tanpa yt-dlp ditolak di form dengan pesan jelas. Proyek disimpan di folder data aplikasi (`projects/<id>/`, lengkap dengan `job.db`).
+**Riwayat dan ekspor.** Tab "Riwayat" mendaftar proyek di folder data (terbaru dulu) dan membukanya
+ke halaman review. "Ekspor yang disetujui" menyalin klip yang disetujui ke folder pilihan dengan
+nama dari judul klip; file yang sudah ada tidak ditimpa. Saat Gemini sibuk (503/kuota), job mencoba
+ulang hingga 6 kali (jeda 4 sampai 60 dtk) dan progresnya tampil di UI.
+
 **Review klip.** Setelah job selesai, "Tinjau klip" menampilkan tiap klip dengan pratinjau
 (protokol asset Tauri, dibatasi ke `projects/`), tombol setujui/tolak, penggeser awal/akhir, dan
 teks subtitle per baris. "Terapkan dan render ulang" merender ulang hanya klip itu (file ditimpa

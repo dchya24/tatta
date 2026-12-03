@@ -8,7 +8,7 @@ kode dan PRD berbeda, tanyakan dulu atau perbarui PRD dalam perubahan yang sama.
 
 Desktop-first, Gemini-only untuk MVP. Roadmap: M0 scaffold ✅ · M1 vertical slice CLI ✅ ·
 M2 transkrip/silence-snap/subtitle ✅ (diuji 1 trailer EN: whisper.cpp + Gemini asli; belum diuji pada video panjang/Indonesia) ·
-M3 reframe 9:16 ✅ kode (belum diuji dengan model wajah dan footage nyata) · M4 UI Tauri 🚧 (Settings, Job, Review klip berjalan; belum diuji di jendela asli) · M5 yt-dlp ✅ (CLI, `ingest/youtube.rs`; sidecar desktop menyusul) · M6 beta.
+M3 reframe 9:16 ✅ kode (belum diuji dengan model wajah dan footage nyata) · M4 UI Tauri 🚧 (Settings, Job, Review klip, Riwayat proyek, ekspor klip disetujui berjalan; belum diuji di jendela asli) · M5 yt-dlp ✅ (CLI, `ingest/youtube.rs`; sidecar desktop menyusul) · M6 beta.
 Web (Axum), provider OpenAI/Claude, dan agent mode (`takka-core`) adalah Fase 2.
 
 ## Peta repo
@@ -114,7 +114,13 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
   `run_job` sungguhan, tetapi rantai webview → IPC → pipeline belum diuji lewat jendela asli.
   Pratinjau video lewat protokol asset memakai WebKitGTK di Linux dan butuh plugin GStreamer
   H.264; belum diverifikasi. Reframe wajah di desktop belum aktif (selalu blur-fit). Pencarian
-  alat (`ToolPaths::resolve`) mengandalkan checkout pengembangan; bundling sidecar di M6.
+  alat (`ToolPaths::resolve`) membaca env, checkout pengembangan, lalu sidecar di sebelah executable
+  dan model di folder resource. Bundling (`scripts/prepare-sidecars.sh` + `tauri.bundle.conf.json`)
+  hanya ditulis, belum dijalankan: build whisper statis, unduh yt-dlp mandiri, dan installer belum
+  dicoba. ffmpeg/ffprobe belum dibundel (dicari lewat PATH). Dialog pilih folder ekspor belum diuji
+  di jendela asli.
+- Retry Gemini: 6 percobaan, jeda 4/8/16/32/60 dtk, pesan progres tampil di tahap Curate. Belum
+  diuji terhadap 503 sungguhan; di free-tier kuota/beban tetap bisa menggagalkan job (pakai resume).
 
 ## Alur kerja
 
