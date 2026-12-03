@@ -13,6 +13,8 @@ use tokio_util::io::ReaderStream;
 use crate::prompts::{self, ClipLimits};
 use crate::provider::{AiError, ClipCuratorProvider, CurateRequest, ProviderCapabilities};
 
+/// Model default; ganti lewat pengaturan (desktop) atau `--model`/`TATTA_GEMINI_MODEL` (CLI).
+pub const DEFAULT_MODEL: &str = "gemini-3.5-flash";
 pub const DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com";
 const MAX_ATTEMPTS: u32 = 3;
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -57,6 +59,43 @@ impl GeminiProvider {
 
     fn req(&self, builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         builder.header("x-goog-api-key", &self.api_key)
+    }
+
+    /// Uji koneksi: satu `generateContent` kecil dengan key dan model ini (sekali coba, tanpa
+    /// retry). Memvalidasi key, ketersediaan model, dan kuota sekaligus.
+    pub async fn test_connection(&self) -> Result<ConnectionInfo, AiError> {
+        let url = format!(
+            "{}/v1beta/models/{}:generateContent",
+            self.base_url, self.model
+        );
+        let body = json!({
+            "contents": [{"role": "user", "parts": [{"text": "Reply with: ok"}]}],
+            "generationConfig": {"maxOutputTokens": 16, "temperature": 0}
+        });
+        let resp = self
+            .req(self.client.post(&url))
+            .timeout(Duration::from_secs(30))
+            .json(&body)
+            .send()
+            .await
+            .map_err(net)?;
+        check(resp).await?;
+        Ok(ConnectionInfo {
+            model: self.model.clone(),
+        })
+    }
+
+    /// Daftar model yang bisa dipilih pengguna (untuk pengaturan).
+    pub async fn list_models(&self) -> Result<Vec<ModelInfo>, AiError> {
+        let url = format!("{}/v1beta/models?pageSize=200", self.base_url);
+        let resp = self
+            .req(self.client.get(&url))
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(net)?;
+        let text = check(resp).await?.text().await.map_err(net)?;
+        parse_models(&text)
     }
 
     async fn upload_file(&self, path: &Path) -> Result<UploadedFile, AiError> {
@@ -325,20 +364,150 @@ async fn check(resp: Response) -> Result<Response, AiError> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
     let body = resp.text().await.unwrap_or_default();
-    Err(match status.as_u16() {
+    Err(classify_error(status.as_u16(), &body, retry_after))
+}
+
+/// Memetakan respons galat Gemini ke `AiError`. Key yang salah dijawab HTTP 400 dengan alasan
+/// `API_KEY_INVALID` (bukan 401/403), jadi isi body ikut diperiksa.
+pub fn classify_error(status: u16, body: &str, retry_after_secs: Option<u64>) -> AiError {
+    let snippet = || body.chars().take(300).collect::<String>();
+    match status {
         401 | 403 => AiError::Auth,
-        429 => AiError::RateLimited {
-            retry_after_secs: retry_after,
-        },
+        400 if body.contains("API_KEY_INVALID") || body.contains("API key not valid") => {
+            AiError::Auth
+        }
+        404 => AiError::ModelUnavailable(
+            serde_json::from_str::<Value>(body)
+                .ok()
+                .and_then(|v| {
+                    v.pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .unwrap_or_else(snippet)
+                .chars()
+                .take(300)
+                .collect(),
+        ),
+        429 => AiError::RateLimited { retry_after_secs },
         code => AiError::Http {
             status: code,
-            body: body.chars().take(300).collect(),
+            body: snippet(),
         },
-    })
+    }
+}
+
+/// Hasil uji koneksi.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ConnectionInfo {
+    pub model: String,
+}
+
+/// Model Gemini yang bisa dipakai untuk kurasi (mendukung `generateContent`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ModelInfo {
+    /// ID untuk API, mis. `gemini-3.5-flash` (huruf kecil, tanpa `models/`).
+    pub id: String,
+    pub display_name: String,
+}
+
+/// Mengurai respons `GET /v1beta/models`. Hanya model teks/multimodal `gemini-*` yang mendukung
+/// `generateContent`; varian TTS, gambar, audio native, dan embedding dibuang.
+pub fn parse_models(json: &str) -> Result<Vec<ModelInfo>, AiError> {
+    let v: Value = serde_json::from_str(json)
+        .map_err(|e| AiError::InvalidResponse(format!("daftar model tidak valid: {e}")))?;
+    let items = v
+        .get("models")
+        .and_then(Value::as_array)
+        .ok_or_else(|| AiError::InvalidResponse("field 'models' tidak ada".into()))?;
+    let mut out: Vec<ModelInfo> = items
+        .iter()
+        .filter(|m| {
+            m.get("supportedGenerationMethods")
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().any(|x| x.as_str() == Some("generateContent")))
+        })
+        .filter_map(|m| {
+            let id = normalize_model_id(m.get("name")?.as_str()?);
+            let skip = [
+                "tts",
+                "image",
+                "audio",
+                "embedding",
+                "live",
+                "customtools",
+                "omni",
+                "computer-use",
+                "transcribe",
+            ];
+            (id.starts_with("gemini") && !skip.iter().any(|s| id.contains(s))).then(|| ModelInfo {
+                display_name: m
+                    .get("displayName")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&id)
+                    .to_owned(),
+                id,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn classifies_invalid_key_even_though_status_is_400() {
+        // Respons asli Gemini untuk key palsu.
+        let body = r#"{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}"#;
+        assert!(matches!(classify_error(400, body, None), AiError::Auth));
+        assert!(matches!(classify_error(403, "", None), AiError::Auth));
+        // 400 lain tetap galat HTTP biasa.
+        assert!(matches!(
+            classify_error(400, r#"{"error":{"message":"bad schema"}}"#, None),
+            AiError::Http { status: 400, .. }
+        ));
+    }
+
+    #[test]
+    fn classifies_unavailable_model_and_rate_limit() {
+        let body = r#"{"error":{"code":404,"message":"This model models/gemini-2.5-flash is no longer available to new users."}}"#;
+        match classify_error(404, body, None) {
+            AiError::ModelUnavailable(m) => assert!(m.contains("no longer available"), "{m}"),
+            e => panic!("{e:?}"),
+        }
+        assert!(matches!(
+            classify_error(429, "", Some(7)),
+            AiError::RateLimited {
+                retry_after_secs: Some(7)
+            }
+        ));
+        assert!(matches!(
+            classify_error(503, "x", None),
+            AiError::Http { status: 503, .. }
+        ));
+    }
+
+    #[test]
+    fn lists_only_usable_gemini_models() {
+        let json = r#"{"models":[
+          {"name":"models/gemini-3.5-flash","displayName":"Gemini 3.5 Flash","supportedGenerationMethods":["generateContent","countTokens"]},
+          {"name":"models/gemini-3.5-flash-lite","displayName":"Gemini 3.5 Flash Lite","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/gemini-2.5-flash-preview-tts","displayName":"TTS","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/gemini-2.5-flash-image","displayName":"Nano Banana","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/gemini-embedding-001","displayName":"Emb","supportedGenerationMethods":["embedContent"]},
+          {"name":"models/gemini-2.5-computer-use-preview-10-2025","displayName":"CU","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/gemini-3.5-transcribe","displayName":"T","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/lyria-3-pro-preview","displayName":"Lyria","supportedGenerationMethods":["generateContent"]},
+          {"name":"models/gemini-x","displayName":"Only count","supportedGenerationMethods":["countTokens"]}]}"#;
+        let m = parse_models(json).unwrap();
+        let ids: Vec<_> = m.iter().map(|x| x.id.as_str()).collect();
+        assert_eq!(ids, ["gemini-3.5-flash", "gemini-3.5-flash-lite"]);
+        assert_eq!(m[0].display_name, "Gemini 3.5 Flash");
+        assert!(parse_models("nope").is_err());
+        assert!(parse_models("{}").is_err());
+    }
+
     #[test]
     fn normalizes_model_ids() {
         assert_eq!(normalize_model_id("Gemini-2.5-Flash"), "gemini-2.5-flash");

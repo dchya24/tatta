@@ -9,6 +9,9 @@ use thiserror::Error;
 pub enum AiError {
     #[error("autentikasi gagal")]
     Auth,
+    /// Model tidak ada atau tidak tersedia untuk akun ini (HTTP 404).
+    #[error("model tidak tersedia: {0}")]
+    ModelUnavailable(String),
     #[error("rate limit, coba lagi dalam {retry_after_secs:?}s")]
     RateLimited { retry_after_secs: Option<u64> },
     #[error("respons tidak valid: {0}")]
