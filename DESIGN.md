@@ -5,7 +5,7 @@ dan alasannya. Sumber kebenaran token adalah [styles.css](apps/tatta-ui/src/styl
 dokumen dan CSS berbeda, perbarui salah satunya dalam perubahan yang sama. Perilaku dan alur
 (bukan tampilan) ada di PRD §9; spesifikasi produk di [PRD.md](PRD.md).
 
-Status: ✅ sudah berlaku di kode · 🟡 diusulkan, menunggu keputusan · ⬜ belum ada.
+Status: ✅ sudah berlaku di kode · ⬜ belum ada.
 
 ## 1. Prinsip
 
@@ -19,36 +19,52 @@ Status: ✅ sudah berlaku di kode · 🟡 diusulkan, menunggu keputusan · ⬜ b
 5. **Tanpa ketergantungan visual.** Font sistem, tanpa gambar atau ikon pihak ketiga, supaya
    aplikasi offline-first dan ringan dibundel.
 
-## 2. Logo
+## 2. Logo ✅
 
-Status: 🟡 **konsep A ("Breakout") diusulkan**; konsep B (huruf T) dan C (linimasa) ada di
-`brand/concepts/` sebagai pembanding. Bagian ini berlaku penuh setelah konsep dipilih.
+**Konsep B ("T-frame") dipilih.** Huruf T disusun dari dua bentuk video: batang atas yang lebar
+adalah bingkai 16:9 (video sumber), batang tegak berisi tombol putar adalah klip vertikal 9:16
+(hasil). Satu huruf yang sekaligus menceritakan produknya. Konsep A dan C disimpan di
+`brand/concepts/` sebagai arsip keputusan, bukan untuk dipakai.
 
-**Gagasan.** Klip vertikal 9:16 berwarna putih dengan tombol putar keluar dari bingkai lebar 16:9:
-video panjang menjadi klip pendek. Satu bentuk, satu cerita.
+**Berkas (sumber: `brand/`).**
 
-**Konstruksi (kanvas 512, sumber: `brand/concepts/a-breakout.svg`).**
+| Berkas | Dipakai untuk |
+| :--- | :--- |
+| `brand/logo.svg` | ikon aplikasi (dengan latar gradien); sumber semua ikon Tauri, favicon, dan header |
+| `brand/logo-mark-light.svg` | mark putih tanpa latar, untuk latar gelap atau berwarna |
+| `brand/logo-mark-dark.svg` | mark biru `#2447c9` tanpa latar, untuk latar terang |
+
+Pada varian mark, tombol putar adalah lubang (mask), jadi warna latar terlihat tembus.
+
+**Konstruksi (kanvas 512, `brand/logo.svg`).**
 
 | Elemen | Nilai |
 | :--- | :--- |
 | Latar ikon | persegi `rx 112`, gradien diagonal `#7c9bff` → `#2447c9` |
-| Bingkai lebar | 376×212, `rx 30`, garis putih 16 px, opasitas 50%, tanpa isi |
-| Klip vertikal | 144×296 (≈ 9:16), `rx 30`, putih penuh; menembus bingkai atas dan bawah |
-| Tombol putar | segitiga `#2447c9` bergaris tepi bulat, di tengah klip |
+| Batang atas (bingkai) | x 88, y 96, 336×108, `rx 34`, putih opasitas 62% |
+| Batang tegak (klip) | x 206, y 150, 100×270, `rx 30`, putih penuh; digambar di bawah batang atas |
+| Tombol putar | segitiga `#2447c9` (titik 240,318 / 240,372 / 284,345) bergaris tepi bulat 12 px, di bagian bawah klip |
 
 **Aturan pakai.**
 
-- Ikon aplikasi memakai latar gradien; di tempat lain gunakan *mark* saja (bingkai + klip) pada
-  latar polos, putih di atas gelap atau `#2447c9` di atas terang.
-- Ruang aman minimal setengah lebar klip di semua sisi. Ukuran minimum: 24 px (mark), 32 px (ikon).
-  Pada 64 px konsep A masih terbaca jelas (diperiksa di pratinjau).
-- Jangan: memutar atau memiringkan, mengubah rasio klip dari 9:16, mengganti warna di luar palet,
-  menambah bayangan atau efek, menaruh di atas foto ramai tanpa latar.
-- Kontras: putih di atas ujung terang gradien (`#7c9bff`) hanya 2,63:1. Itu masih terbaca sebagai
-  bentuk grafis besar, tetapi jangan memakai gradien itu sebagai latar untuk teks putih.
-- Wordmark "Tatta": ⬜ belum dibuat. Sementara, teks `Tatta` di header memakai bobot 700, 18 px.
-- Ikon aplikasi Tauri saat ini ⬜ sementara (`apps/tatta-desktop/src-tauri/icons`, berkas kecil
-  bawaan scaffold); diganti setelah logo dipilih.
+- Ikon aplikasi memakai latar gradien. Di tempat lain gunakan mark pada latar polos: varian *light*
+  di atas gelap atau biru, varian *dark* di atas terang. Jangan menaruh mark di atas foto ramai.
+- Ruang aman minimal selebar batang tegak (100/512 dari lebar ikon) di semua sisi. Ukuran minimum:
+  24 px (mark), 32 px (ikon). Pada 32 px T masih terbaca; tombol putar menjadi titik dan boleh
+  hilang, jangan dipaksa lebih besar.
+- Jangan: memutar atau memiringkan, mengubah proporsi batang, menghilangkan opasitas batang atas,
+  mengganti warna di luar palet, menambah bayangan atau efek, atau menulis ulang huruf T dengan
+  font.
+- Kontras: putih pada ujung terang gradien (`#7c9bff`) hanya 2,63:1. Itu cukup untuk bentuk grafis
+  besar, tetapi jangan menaruh teks putih di atas gradien itu.
+- Wordmark "Tatta": ⬜ belum dibuat. Sementara, header menampilkan ikon 22 px diikuti teks `Tatta`
+  (700, 18 px).
+
+**Di mana terpasang.** Ikon Tauri semua ukuran dibuat dari `brand/logo.svg` dengan
+`pnpm --filter tatta-desktop exec tauri icon brand/logo.svg --output <folder sementara>` lalu hanya
+berkas yang sudah ada di `apps/tatta-desktop/src-tauri/icons/` yang disalin (ikon Android dan iOS
+tidak dipakai). Favicon: `apps/tatta-ui/public/favicon.svg` (salinan `logo.svg`; perbarui keduanya
+bersamaan). Header UI memakai favicon itu.
 
 ## 3. Warna ✅
 
@@ -149,5 +165,5 @@ keyboard belum diaudit.
 - ⬜ Tidak ada penanganan `prefers-reduced-motion` (hanya satu transisi kecil, risiko rendah).
 - ⬜ Audit aksesibilitas menyeluruh (label input, urutan fokus, ukuran target klik) belum dilakukan.
 - ⬜ Layout di bawah 720 px dan tampilan Web (Fase 2) belum dirancang.
-- ⬜ Wordmark dan ikon aplikasi final menunggu keputusan logo (§2).
+- ⬜ Wordmark "Tatta" belum dibuat; ikon macOS/Windows memakai persegi bulat yang sama (belum ada penyesuaian per platform).
 - ⬜ Belum ada `EXPERIENCE.md` untuk alur dan perilaku lintas layar (sementara: PRD §9).

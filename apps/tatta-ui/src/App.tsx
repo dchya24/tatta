@@ -15,7 +15,10 @@ export function App() {
   return (
     <div className="shell">
       <header className="shell__header">
-        <span className="brand">Tatta</span>
+        <span className="brand">
+          <img src="/favicon.svg" alt="" width={22} height={22} />
+          Tatta
+        </span>
         <nav className="tabs" aria-label="Navigasi utama">
           {tabs.map((t) => (
             <button

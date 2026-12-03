@@ -1,3 +1,5 @@
+<p align="center"><img src="brand/logo.svg" alt="Tatta" width="96" height="96"></p>
+
 # Tatta
 
 *Turn long-form video into high-retention vertical clips with native multimodal AI.*
@@ -6,8 +8,9 @@ Tatta mengambil momen terbaik dari video panjang (podcast, wawancara, livestream
 dan mengubahnya menjadi klip vertikal 9:16 siap publikasi. Mesin pemrosesan ditulis dalam Rust;
 kurasi memakai Google Gemini (BYOK, bawa API key sendiri).
 
-> **Status: pra-MVP.** Saat ini yang tersedia hanya CLI dev harness. Aplikasi desktop (Tauri)
-> dimulai di M4. Lihat [PRD.md](PRD.md) untuk spesifikasi dan roadmap, dan
+> **Status: pra-MVP.** Fitur P0 sudah ada di CLI dan aplikasi desktop (Tauri); beberapa bagian belum
+> diuji di jendela asli atau pada footage nyata (lihat tabel status di bawah). Lihat
+> [PRD.md](PRD.md) untuk spesifikasi dan roadmap, [DESIGN.md](DESIGN.md) untuk panduan visual, dan
 > [AGENTS.md](AGENTS.md) untuk panduan kontributor/agen.
 
 ## Cara kerja
