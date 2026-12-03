@@ -21,8 +21,8 @@ Ingest → Prepare → Transcribe → Curate (Gemini) → Refine → Reframe →
 | Ingest, Prepare, Curate, Render (potong 16:9) | ✅ M1 | ffprobe, proxy 360p/1fps, Gemini File API |
 | Transcribe, Refine, subtitle | ✅ M2 (kode) | whisper.cpp lokal, silence-snap, ASS word-highlight; diuji dengan whisper.cpp dan Gemini asli pada 1 trailer; timestamp kata perkiraan, belum diuji pada video panjang/Indonesia |
 | Reframe 9:16 | ✅ M3 (kode) | deteksi wajah ONNX, tracking, pembicara aktif, pan halus, fallback blur-fit; belum diuji dengan model/footage nyata |
-| UI desktop | M4 | Tauri v2 + React |
-| Impor URL YouTube | M5 | yt-dlp |
+| UI desktop | 🚧 M4 | Tauri v2 + React: Settings (BYOK), Job (pilih file/URL, progres, batal, lanjutkan), dan Review klip (pratinjau, setujui/tolak, trim, sunting subtitle, render ulang) berjalan; belum diuji di jendela asli |
+| Impor URL YouTube | ✅ F-02 (CLI) | yt-dlp sebagai subprocess; validasi URL ketat; sidecar + pembaruan sendiri di desktop menyusul (M5/M6) |
 
 ## Prasyarat
 
@@ -32,7 +32,7 @@ Ingest → Prepare → Transcribe → Curate (Gemini) → Refine → Reframe →
 - Opsional, untuk transkripsi/subtitle: [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
   (`whisper-cli`) dan satu model ggml
 - Opsional, untuk reframe berbasis wajah: model ONNX UltraFace RFB-320 (+ build `--features onnx`)
-- Opsional, untuk impor URL (M5): `yt-dlp`
+- Opsional, untuk impor URL YouTube: `yt-dlp` (`scripts/setup-models.sh ytdlp` memasangnya lewat uv, atau set `TATTA_YTDLP_BIN`)
 
 Setup cepat (whisper.cpp + model ggml ke `tools/` dan `models/`, keduanya di-gitignore):
 
@@ -42,10 +42,11 @@ scripts/setup-models.sh all       # build whisper-cli + unduh model (~570 MB)
 source scripts/dev-env.sh         # muat .env dan path tool/model otomatis
 ```
 
-Periksa lingkungan:
+Periksa lingkungan dan API key:
 
 ```bash
 cargo run -p tatta-cli -- doctor
+cargo run -p tatta-cli -- check-key --list-models   # satu panggilan kecil ke Gemini
 ```
 
 ## Pemakaian (CLI)
@@ -62,6 +63,15 @@ export TATTA_WHISPER_MODEL=/path/ke/ggml-large-v3-turbo-q5_0.bin
 cargo run -p tatta-cli -- clip video.mp4 -n 3 --language id --out out
 ```
 
+Input juga boleh URL YouTube (hanya video; playlist/kanal/livestream ditolak):
+
+```bash
+cargo run -p tatta-cli -- clip "https://www.youtube.com/watch?v=..." -n 3 --out out
+```
+
+Video diunduh ke `<out>/source/source.mp4` (maks 1080p); dengan `--resume` unduhan dipakai ulang.
+Pastikan Anda berhak memakai kontennya.
+
 Reframe 9:16 dengan deteksi wajah (butuh build dengan feature `onnx` dan model UltraFace
 `version-RFB-320.onnx`; tanpa model, reframe memakai latar blur):
 
@@ -73,14 +83,49 @@ cargo run -p tatta-cli --features onnx -- clip video.mp4 --reframe auto --out ou
 Mode: `--reframe auto|crop|blur`, atau `--no-reframe` untuk mempertahankan rasio sumber.
 
 Opsi umum: `--no-render` (hanya kurasi), `--min/--max` (durasi klip, detik), `--instructions`,
-`--model` (atau `TATTA_GEMINI_MODEL`), `--no-subtitles`, `--reuse-work` (pakai ulang proxy/audio/
-transkrip di `<out>/work` bila segar, untuk mengulang kurasi tanpa transkripsi ulang). Jalankan `tatta clip --help` untuk
-daftar lengkap. Keluaran: klip `.mp4`, `candidates.json`, dan folder `work/` (proxy, audio,
-transkrip, subtitle).
+`--model` (atau `TATTA_GEMINI_MODEL`), `--no-subtitles`, `--subtitle-style classic|bold|minimal|boxed`, `--encoder auto|software|nvenc|qsv|amf|videotoolbox`
+(auto memakai hardware bila lolos uji; jika gagal saat render, otomatis kembali ke software),
+`--resume` (lihat di bawah). Jalankan `tatta clip --help` untuk daftar lengkap.
+Keluaran: klip `.mp4`, `candidates.json`, `job.db` (status dan checkpoint), dan folder `work/`
+(proxy, audio, transkrip, subtitle).
+
+**Melanjutkan job (`--resume`).** Setiap stage menyimpan hasilnya di `<out>/job.db` (SQLite) dengan
+*fingerprint* masukannya. Jalankan ulang perintah yang sama dengan `--resume` setelah gagal,
+terputus, atau dibatalkan: stage yang masukannya tidak berubah dilewati, termasuk transkripsi,
+kurasi Gemini (tidak memakai token lagi), dan klip yang sudah dirender. Mengubah file sumber,
+bahasa, jumlah/durasi klip, instruksi, model (`--model`, `--whisper-model`), atau opsi render
+membatalkan stage terkait. Tanpa `--resume`, job dimulai dari awal.
 
 > ID model Gemini harus huruf kecil dan sesuai
 > [daftar model Gemini](https://ai.google.dev/gemini-api/docs/models), mis. `gemini-3.8-flash`
 > (bukan `Gemini-3.8-Flash`). Default `gemini-3.5-flash` ada di daftar tetapi belum dijalankan.
+
+## Aplikasi desktop (M4, dalam pengerjaan)
+
+Butuh Node 22 + pnpm dan, di Linux, paket Tauri (webkit2gtk-4.1, libsoup3, GTK3, libdbus).
+
+```bash
+pnpm install
+source scripts/dev-env.sh                  # alat (whisper, yt-dlp) dibaca dari variabel lingkungan
+pnpm --filter tatta-desktop dev            # jendela Tauri + Vite
+pnpm --filter tatta-ui dev                 # hanya UI di browser, dengan backend tiruan (mock)
+pnpm check:ui && pnpm check:desktop        # typecheck/tes UI, clippy/tes Tauri
+```
+
+API key disimpan di keychain OS (service `app.tatta.desktop`) dan tidak pernah dikirim ke UI.
+Whisper dan yt-dlp sementara dicari lewat `TATTA_WHISPER_BIN`, `TATTA_WHISPER_MODEL`, dan
+`TATTA_YTDLP_BIN` (bundling sidecar menyusul di M6); tanpa model whisper, job tetap jalan tanpa
+subtitle. Proyek disimpan di folder data aplikasi (`projects/<id>/`, lengkap dengan `job.db`).
+**Review klip.** Setelah job selesai, "Tinjau klip" menampilkan tiap klip dengan pratinjau
+(protokol asset Tauri, dibatasi ke `projects/`), tombol setujui/tolak, penggeser awal/akhir, dan
+teks subtitle per baris. "Terapkan dan render ulang" merender ulang hanya klip itu (file ditimpa
+atomik; gagal = file lama utuh). Suntingan disimpan di `projects/<id>/review.json`; hasil
+pipeline (`candidates.json`, transkrip) tidak diubah. Menyunting teks mempertahankan waktu kata;
+jumlah kata yang berubah membagi ulang waktunya dalam baris itu. Jangan menjalankan `--resume`
+pada proyek yang sudah direview: klip akan dirender ulang dari batas asli.
+
+Crate `tatta-desktop` punya workspace Cargo sendiri, jadi `cargo test --workspace` tidak
+membutuhkan webkit2gtk.
 
 ## Pengembangan
 

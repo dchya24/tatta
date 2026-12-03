@@ -8,7 +8,7 @@ kode dan PRD berbeda, tanyakan dulu atau perbarui PRD dalam perubahan yang sama.
 
 Desktop-first, Gemini-only untuk MVP. Roadmap: M0 scaffold ✅ · M1 vertical slice CLI ✅ ·
 M2 transkrip/silence-snap/subtitle ✅ (diuji 1 trailer EN: whisper.cpp + Gemini asli; belum diuji pada video panjang/Indonesia) ·
-M3 reframe 9:16 ✅ kode (belum diuji dengan model wajah dan footage nyata) · M4 UI Tauri · M5 yt-dlp · M6 beta.
+M3 reframe 9:16 ✅ kode (belum diuji dengan model wajah dan footage nyata) · M4 UI Tauri 🚧 (Settings, Job, Review klip berjalan; belum diuji di jendela asli) · M5 yt-dlp ✅ (CLI, `ingest/youtube.rs`; sidecar desktop menyusul) · M6 beta.
 Web (Axum), provider OpenAI/Claude, dan agent mode (`takka-core`) adalah Fase 2.
 
 ## Peta repo
@@ -17,10 +17,12 @@ Web (Axum), provider OpenAI/Claude, dan agent mode (`takka-core`) adalah Fase 2.
 crates/tatta-types     DTO, error, event; tanpa logika bisnis, tanpa dependency framework
 crates/tatta-ai        trait provider AI + GeminiProvider + prompt/validasi hasil kurasi
 crates/tatta-core      pipeline, ingest, media (ffmpeg), transcribe, vision (wajah/tracking/speaker),
-                       reframe (planner/filter/analyze), render, tools
+                       reframe (planner/filter/analyze), render, store (SQLite job+checkpoint, F-12),
+                       secrets (SecretStore/keychain, F-03), render/captions (baris subtitle + edit teks, F-11), tools
 crates/tatta-testkit   FakeCurator, CollectingSink, dll. untuk tes tanpa jaringan
 apps/tatta-cli         harness dev: `tatta doctor`, `tatta clip`
-apps/tatta-desktop     (M4) Tauri v2      apps/tatta-ui  (M4) React + TS
+apps/tatta-desktop     (M4) Tauri v2, workspace Cargo SENDIRI (src-tauri)
+apps/tatta-ui          (M4) React + TS (Vite), lapisan `transport/` (Tauri IPC | mock | HTTP Fase 2)
 ```
 
 Arah dependency: `types ← ai ← core ← apps`. `testkit` hanya dipakai sebagai dev-dependency.
@@ -33,6 +35,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -p tatta-cli -- doctor
 cargo clippy -p tatta-cli --features onnx --all-targets -- -D warnings   # deteksi wajah ONNX
+cargo clippy -p tatta-core --features keyring --all-targets -- -D warnings   # keychain OS (butuh libdbus di Linux)
+pnpm install && pnpm check:ui         # UI: typecheck + vitest + build
+pnpm check:desktop                     # Tauri (butuh webkit2gtk; UI harus sudah di-build)
 ```
 
 CI (`.github/workflows/ci.yml`) menjalankan ketiga perintah pertama di Linux, macOS, Windows.
@@ -54,7 +59,8 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
 
 ## Keamanan dan privasi
 
-- API key hanya dari variabel lingkungan (CLI) atau OS keychain (desktop, M4). Jangan menerimanya
+- API key hanya dari variabel lingkungan (CLI) atau OS keychain (desktop, M4; lihat `secrets.rs`,
+  `KeyringStore` di balik fitur `keyring`). Jangan menerimanya
   lewat argumen CLI, jangan menulisnya ke file konfigurasi, log, atau pesan error.
 - Kirim API key lewat header, bukan query string. Gunakan `reqwest::Error::without_url`.
 - Jangan commit: `.env*`, video/media uji besar, model (`*.onnx`, `*.bin`), folder `out/`.
@@ -91,7 +97,7 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
   biaya token, dan latensi belum diukur. `GeminiProvider` menormalkan ID (huruf kecil, tanpa `models/`).
   `gemini-2.5-flash` ditolak API untuk pengguna baru (HTTP 404); `gemini-3.5-flash-lite` berhasil
   mengurasi video Indonesia 11,7 menit (1 dari 3 klip diminta, 0–65,5 dtk, skor 0,90). Model flash
-  sempat HTTP 503 "high demand" berulang; gunakan `--reuse-work` untuk retry tanpa transkripsi ulang.
+  sempat HTTP 503 "high demand" berulang; gunakan `--resume` untuk retry tanpa transkripsi/kurasi ulang.
   Gemini kerap mengarang klip di luar durasi video (mis. start 713 dtk pada video 701 dtk; ±2 klip
   per panggilan); dibuang oleh `finalize_clips`, dan prompt meminta N+2 kandidat (`EXTRA_CANDIDATES`)
   agar tetap dapat N klip. Penyebab halusinasi durasi belum diselidiki.
