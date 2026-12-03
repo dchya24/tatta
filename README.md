@@ -106,16 +106,18 @@ Butuh Node 22 + pnpm dan, di Linux, paket Tauri (webkit2gtk-4.1, libsoup3, GTK3,
 
 ```bash
 pnpm install
-source scripts/dev-env.sh                  # alat (whisper, yt-dlp) dibaca dari variabel lingkungan
+scripts/setup-models.sh all && scripts/setup-models.sh ytdlp   # sekali saja: whisper, model, yt-dlp
 pnpm --filter tatta-desktop dev            # jendela Tauri + Vite
 pnpm --filter tatta-ui dev                 # hanya UI di browser, dengan backend tiruan (mock)
 pnpm check:ui && pnpm check:desktop        # typecheck/tes UI, clippy/tes Tauri
 ```
 
 API key disimpan di keychain OS (service `app.tatta.desktop`) dan tidak pernah dikirim ke UI.
-Whisper dan yt-dlp sementara dicari lewat `TATTA_WHISPER_BIN`, `TATTA_WHISPER_MODEL`, dan
-`TATTA_YTDLP_BIN` (bundling sidecar menyusul di M6); tanpa model whisper, job tetap jalan tanpa
-subtitle. Proyek disimpan di folder data aplikasi (`projects/<id>/`, lengkap dengan `job.db`).
+Whisper dan yt-dlp (bundling sidecar menyusul di M6) dicari dengan urutan: variabel
+`TATTA_WHISPER_BIN`, `TATTA_WHISPER_MODEL`, `TATTA_YTDLP_BIN` (menang bila diatur), lalu `tools/`
+dan `models/` hasil `setup-models.sh` di checkout, lalu nama biner di PATH. Jadi tidak perlu
+`source scripts/dev-env.sh` untuk desktop. Tanpa model whisper, job tetap jalan tanpa subtitle;
+URL YouTube tanpa yt-dlp ditolak di form dengan pesan jelas. Proyek disimpan di folder data aplikasi (`projects/<id>/`, lengkap dengan `job.db`).
 **Review klip.** Setelah job selesai, "Tinjau klip" menampilkan tiap klip dengan pratinjau
 (protokol asset Tauri, dibatasi ke `projects/`), tombol setujui/tolak, penggeser awal/akhir, dan
 teks subtitle per baris. "Terapkan dan render ulang" merender ulang hanya klip itu (file ditimpa

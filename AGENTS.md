@@ -110,9 +110,17 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
   sinyal pembicara) adalah tebakan awal; belum disetel pada footage nyata. Detektor UltraFace
   RFB-320 belum dievaluasi terhadap YuNet/SCRFD (PRD §13).
 - Target performa/kualitas di PRD §8 dan §10 adalah perkiraan sampai ada benchmark.
+- Aplikasi desktop (M4): UI diuji di browser (backend tiruan) dan backend lewat tes dan
+  `run_job` sungguhan, tetapi rantai webview → IPC → pipeline belum diuji lewat jendela asli.
+  Pratinjau video lewat protokol asset memakai WebKitGTK di Linux dan butuh plugin GStreamer
+  H.264; belum diverifikasi. Reframe wajah di desktop belum aktif (selalu blur-fit). Pencarian
+  alat (`ToolPaths::resolve`) mengandalkan checkout pengembangan; bundling sidecar di M6.
 
 ## Alur kerja
 
 - Satu perubahan = satu tujuan. Perbarui PRD bila keputusan produk/arsitektur berubah.
 - Jangan commit, push, atau membuka PR kecuali diminta pemilik repo.
-- Remote: `https://github.com/dchya24/tatta.git`, branch `main`.
+- Remote: `git@github.com:dchya24/tatta.git` (SSH), branch `main`. Push lewat HTTPS dengan token
+  OAuth tanpa scope `workflow` ditolak karena repo memuat `.github/workflows/`.
+- CI (`.github/workflows/ci.yml`): job `check` (3 OS), `ui`, dan `desktop`; hijau di main per
+  2026-12-03. Tes yang menyentuh path harus tidak bergantung pada pemisah platform (Windows).
