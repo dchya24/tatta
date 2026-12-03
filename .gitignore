@@ -11,3 +11,7 @@ dist
 /models/*.onnx
 /models/*.bin
 /crates/tatta-testkit/fixtures/*.mp4
+
+# Tool lokal hasil scripts/setup-models.sh
+/tools/
+!.env.example
