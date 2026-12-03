@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildRequest, defaultForm, fileName, formatClock, validateForm, type JobForm } from "./form";
+import { buildRequest, defaultForm, fileName, formatClock, toolBlocker, validateForm, type JobForm } from "./form";
+import type { ToolsStatus } from "../../transport";
 
 const withFile: JobForm = { ...defaultForm, path: "/v/a.mp4" };
 
@@ -57,5 +58,26 @@ describe("formatters", () => {
     expect(formatClock(-5)).toBe("0:00");
     expect(fileName("/home/u/Video/ep 12.mp4")).toBe("ep 12.mp4");
     expect(fileName("C:\\Users\\u\\a.mkv")).toBe("a.mkv");
+  });
+});
+
+describe("toolBlocker", () => {
+  const ok: ToolsStatus = { ffmpeg: true, ffprobe: true, whisperBinary: false, whisperModel: false, ytdlp: false };
+  it("never blocks before the tool status is known", () => {
+    expect(toolBlocker("url", null)).toBeNull();
+  });
+  it("requires ffmpeg and ffprobe for every source", () => {
+    expect(toolBlocker("file", { ...ok, ffmpeg: false })).toMatch(/FFmpeg/);
+    expect(toolBlocker("file", { ...ok, ffprobe: false })).toMatch(/FFmpeg/);
+    expect(toolBlocker("file", ok)).toBeNull();
+  });
+  it("requires yt-dlp only for URL sources", () => {
+    expect(toolBlocker("url", ok)).toMatch(/yt-dlp/);
+    expect(toolBlocker("url", ok)).toMatch(/setup-models\.sh ytdlp/);
+    expect(toolBlocker("url", { ...ok, ytdlp: true })).toBeNull();
+    expect(toolBlocker("file", ok)).toBeNull();
+  });
+  it("does not block when only whisper is missing", () => {
+    expect(toolBlocker("file", { ...ok, whisperBinary: false, whisperModel: false })).toBeNull();
   });
 });

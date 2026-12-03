@@ -6,6 +6,7 @@ import {
   fileName,
   LANGUAGES,
   SUBTITLE_PRESETS,
+  toolBlocker,
   validateForm,
   type JobForm,
 } from "./form";
@@ -47,7 +48,7 @@ export function NewJob({ tools, onStart }: Props) {
   const set = <K extends keyof JobForm>(key: K, value: JobForm[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const problem = validateForm(form);
-  const blocked = tools !== null && !(tools.ffmpeg && tools.ffprobe);
+  const blocker = toolBlocker(form.sourceKind, tools);
 
   const pick = async () => {
     setPicking(true);
@@ -70,7 +71,7 @@ export function NewJob({ tools, onStart }: Props) {
       className="card"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!problem && !blocked) onStart(buildRequest(form));
+        if (!problem && !blocker) onStart(buildRequest(form));
       }}
     >
       <h1>Klip baru</h1>
@@ -157,11 +158,11 @@ export function NewJob({ tools, onStart }: Props) {
       </div>
 
       <div className="row actions">
-        <button type="submit" className="primary" disabled={problem !== null || blocked}>
+        <button type="submit" className="primary" disabled={problem !== null || blocker !== null}>
           Mulai
         </button>
-        <span className="muted" role="status">
-          {blocked ? "FFmpeg tidak ditemukan di PATH." : form.path || form.url || form.sourceKind === "url" ? (problem ?? "") : ""}
+        <span className={blocker ? "feedback--error" : "muted"} role="status">
+          {blocker ?? (form.path || form.url || form.sourceKind === "url" ? (problem ?? "") : "")}
         </span>
       </div>
     </form>

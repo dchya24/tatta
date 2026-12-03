@@ -332,7 +332,9 @@ impl JobManager {
 
 // ---------- perakitan pipeline ----------
 
-/// Lokasi alat eksternal. Bundling sidecar menyusul di M6; sementara dari variabel lingkungan.
+/// Lokasi alat eksternal. Bundling sidecar menyusul di M6; sementara: variabel lingkungan
+/// (eksplisit, menang), lalu `tools/` dan `models/` hasil `scripts/setup-models.sh` di checkout
+/// pengembangan, lalu nama biner di PATH.
 #[derive(Debug, Clone)]
 pub struct ToolPaths {
     pub ytdlp_bin: String,
@@ -340,21 +342,110 @@ pub struct ToolPaths {
     pub whisper_model: Option<PathBuf>,
 }
 
+/// Model whisper yang diutamakan saat menemukan beberapa (sama dengan default setup-models.sh).
+const PREFERRED_WHISPER_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
+
+/// Folder kerja dan lokasi executable beserta induknya: kandidat akar checkout pengembangan
+/// (mis. `src-tauri` → `apps/tatta-desktop` → `apps` → akar repo).
+pub fn dev_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let starts = [
+        std::env::current_dir().ok(),
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf)),
+    ];
+    for start in starts.into_iter().flatten() {
+        for dir in start.ancestors().take(7) {
+            let dir = dir.to_path_buf();
+            if !roots.contains(&dir) {
+                roots.push(dir);
+            }
+        }
+    }
+    roots
+}
+
+/// File pertama yang ada di salah satu `roots/<rel>` (urut `roots`, lalu urut `rels`).
+fn find_in_roots(roots: &[PathBuf], rels: &[&[&str]]) -> Option<PathBuf> {
+    roots.iter().find_map(|root| {
+        rels.iter()
+            .map(|rel| rel.iter().fold(root.clone(), |p, part| p.join(part)))
+            .find(|p| p.is_file())
+    })
+}
+
+fn find_whisper_model(roots: &[PathBuf]) -> Option<PathBuf> {
+    roots.iter().find_map(|root| {
+        let dir = root.join("models");
+        let preferred = dir.join(PREFERRED_WHISPER_MODEL);
+        if preferred.is_file() {
+            return Some(preferred);
+        }
+        let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.extension().is_some_and(|e| e == "bin")
+                    && p.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with("ggml-"))
+            })
+            .collect();
+        found.sort();
+        found.into_iter().next()
+    })
+}
+
 impl ToolPaths {
     pub fn from_env() -> Self {
-        Self::from_lookup(|k| std::env::var(k).ok())
+        Self::resolve(|k| std::env::var(k).ok(), &dev_roots())
     }
 
-    /// `get` mengembalikan nilai variabel; nilai kosong dianggap tidak ada, dan model whisper
-    /// yang filenya tidak ada dianggap belum dikonfigurasi (transkripsi dimatikan).
-    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
+    /// `get` mengembalikan nilai variabel; nilai kosong dianggap tidak ada. Variabel yang
+    /// diatur menang atas pencarian di `roots`. Model whisper yang diatur tetapi filenya tidak
+    /// ada dianggap belum dikonfigurasi (transkripsi dimatikan).
+    pub fn resolve(get: impl Fn(&str) -> Option<String>, roots: &[PathBuf]) -> Self {
         let var = |k: &str| get(k).filter(|v| !v.trim().is_empty());
+        let as_string = |p: PathBuf| p.to_string_lossy().into_owned();
         Self {
-            ytdlp_bin: var("TATTA_YTDLP_BIN").unwrap_or_else(|| youtube::DEFAULT_YTDLP_BIN.into()),
-            whisper_bin: var("TATTA_WHISPER_BIN").unwrap_or_else(|| "whisper-cli".into()),
-            whisper_model: var("TATTA_WHISPER_MODEL")
-                .map(PathBuf::from)
-                .filter(|p| p.is_file()),
+            ytdlp_bin: var("TATTA_YTDLP_BIN")
+                .or_else(|| {
+                    find_in_roots(
+                        roots,
+                        &[
+                            &["tools", "yt-dlp-venv", "bin", "yt-dlp"],
+                            &["tools", "yt-dlp-venv", "Scripts", "yt-dlp.exe"],
+                        ],
+                    )
+                    .map(as_string)
+                })
+                .unwrap_or_else(|| youtube::DEFAULT_YTDLP_BIN.into()),
+            whisper_bin: var("TATTA_WHISPER_BIN")
+                .or_else(|| {
+                    find_in_roots(
+                        roots,
+                        &[
+                            &["tools", "whisper.cpp", "build", "bin", "whisper-cli"],
+                            &[
+                                "tools",
+                                "whisper.cpp",
+                                "build",
+                                "bin",
+                                "Release",
+                                "whisper-cli.exe",
+                            ],
+                            &["tools", "whisper.cpp", "build", "bin", "whisper-cli.exe"],
+                        ],
+                    )
+                    .map(as_string)
+                })
+                .unwrap_or_else(|| "whisper-cli".into()),
+            whisper_model: match var("TATTA_WHISPER_MODEL") {
+                Some(m) => Some(PathBuf::from(m)).filter(|p| p.is_file()),
+                None => find_whisper_model(roots),
+            },
         }
     }
 }
@@ -739,24 +830,30 @@ mod tests {
             move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone())
         };
 
-        let none = ToolPaths::from_lookup(env(vec![]));
+        let none = ToolPaths::resolve(env(vec![]), &[]);
         assert_eq!(none.ytdlp_bin, "yt-dlp");
         assert_eq!(none.whisper_bin, "whisper-cli");
         assert!(none.whisper_model.is_none());
 
-        let set = ToolPaths::from_lookup(env(vec![
-            ("TATTA_YTDLP_BIN", "/opt/yt-dlp".into()),
-            ("TATTA_WHISPER_BIN", "/opt/whisper".into()),
-            ("TATTA_WHISPER_MODEL", model.to_string_lossy().into_owned()),
-        ]));
+        let set = ToolPaths::resolve(
+            env(vec![
+                ("TATTA_YTDLP_BIN", "/opt/yt-dlp".into()),
+                ("TATTA_WHISPER_BIN", "/opt/whisper".into()),
+                ("TATTA_WHISPER_MODEL", model.to_string_lossy().into_owned()),
+            ]),
+            &[],
+        );
         assert_eq!(set.ytdlp_bin, "/opt/yt-dlp");
         assert_eq!(set.whisper_model.as_deref(), Some(model.as_path()));
 
         // Model yang filenya tidak ada, dan nilai kosong, dianggap belum diatur.
-        let missing = ToolPaths::from_lookup(env(vec![
-            ("TATTA_WHISPER_MODEL", "/tidak/ada.bin".into()),
-            ("TATTA_YTDLP_BIN", "  ".into()),
-        ]));
+        let missing = ToolPaths::resolve(
+            env(vec![
+                ("TATTA_WHISPER_MODEL", "/tidak/ada.bin".into()),
+                ("TATTA_YTDLP_BIN", "  ".into()),
+            ]),
+            &[],
+        );
         assert!(missing.whisper_model.is_none());
         assert_eq!(missing.ytdlp_bin, "yt-dlp");
         let _ = std::fs::remove_dir_all(d);
@@ -882,5 +979,104 @@ mod tests {
         );
         assert!(probed.duration_ms.abs_diff(original_len - 2_000) < 500);
         assert!(updated.lines.iter().any(|l| l.text.contains("(disunting)")));
+    }
+
+    fn touch(p: &Path) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"x").unwrap();
+    }
+
+    #[test]
+    fn tools_are_discovered_in_a_dev_checkout_without_env() {
+        let root = tmp("discover");
+        touch(&root.join("tools/yt-dlp-venv/bin/yt-dlp"));
+        touch(&root.join("tools/whisper.cpp/build/bin/whisper-cli"));
+        touch(&root.join("models/ggml-tiny.bin"));
+        touch(&root.join("models/ggml-large-v3-turbo-q5_0.bin"));
+        touch(&root.join("models/bukan-model.txt"));
+
+        let t = ToolPaths::resolve(|_| None, std::slice::from_ref(&root));
+        assert_eq!(
+            PathBuf::from(&t.ytdlp_bin),
+            root.join("tools/yt-dlp-venv/bin/yt-dlp")
+        );
+        assert_eq!(
+            PathBuf::from(&t.whisper_bin),
+            root.join("tools/whisper.cpp/build/bin/whisper-cli")
+        );
+        assert_eq!(
+            t.whisper_model,
+            Some(root.join("models/ggml-large-v3-turbo-q5_0.bin")),
+            "model yang diutamakan menang"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn discovery_falls_back_to_any_ggml_model_and_to_path_names() {
+        let root = tmp("fallback");
+        touch(&root.join("models/ggml-b.bin"));
+        touch(&root.join("models/ggml-a.bin"));
+        let t = ToolPaths::resolve(|_| None, std::slice::from_ref(&root));
+        assert_eq!(
+            t.whisper_model,
+            Some(root.join("models/ggml-a.bin")),
+            "urut nama"
+        );
+        assert_eq!(t.ytdlp_bin, "yt-dlp", "tanpa temuan: nama di PATH");
+        assert_eq!(t.whisper_bin, "whisper-cli");
+        let none = ToolPaths::resolve(|_| None, &[tmp("kosong")]);
+        assert!(none.whisper_model.is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn explicit_variables_beat_discovery() {
+        let root = tmp("precedence");
+        touch(&root.join("tools/yt-dlp-venv/bin/yt-dlp"));
+        touch(&root.join("models/ggml-large-v3-turbo-q5_0.bin"));
+        let env = |k: &str| match k {
+            "TATTA_YTDLP_BIN" => Some("/opt/yt-dlp".to_string()),
+            // Diatur tetapi filenya tidak ada: dihormati sebagai "tidak ada", bukan diganti temuan.
+            "TATTA_WHISPER_MODEL" => Some("/tidak/ada.bin".to_string()),
+            _ => None,
+        };
+        let t = ToolPaths::resolve(env, std::slice::from_ref(&root));
+        assert_eq!(t.ytdlp_bin, "/opt/yt-dlp");
+        assert!(t.whisper_model.is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn dev_roots_include_ancestors_without_duplicates() {
+        let roots = dev_roots();
+        assert!(!roots.is_empty());
+        let mut sorted = roots.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), roots.len(), "ada akar ganda");
+        let cwd = std::env::current_dir().unwrap();
+        assert!(roots.contains(&cwd));
+    }
+
+    /// Memakai checkout asli (tanpa variabel lingkungan): `pnpm … dev` harus menemukan alat hasil
+    /// `scripts/setup-models.sh` sendiri. Dilewati bila alat belum dipasang (mis. di CI).
+    #[test]
+    fn this_checkouts_tools_are_found_without_any_environment() {
+        let t = ToolPaths::resolve(|_| None, &dev_roots());
+        let venv_present = dev_roots()
+            .iter()
+            .any(|r| r.join("tools/yt-dlp-venv/bin/yt-dlp").is_file());
+        if !venv_present {
+            eprintln!("tools/ tidak ada di checkout ini, tes dilewati");
+            return;
+        }
+        assert!(
+            Path::new(&t.ytdlp_bin).is_file(),
+            "yt-dlp tidak ditemukan: {}",
+            t.ytdlp_bin
+        );
+        println!("yt-dlp: {}", t.ytdlp_bin);
+        println!("whisper: {} | model: {:?}", t.whisper_bin, t.whisper_model);
     }
 }

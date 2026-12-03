@@ -1,4 +1,4 @@
-import type { StartJobRequest, SubtitlePreset } from "../../transport";
+import type { StartJobRequest, SubtitlePreset, ToolsStatus } from "../../transport";
 
 export interface JobForm {
   sourceKind: "file" | "url";
@@ -59,6 +59,19 @@ export function validateForm(f: JobForm): string | null {
     return "Durasi klip: minimal harus lebih kecil dari maksimal (maks 600 detik).";
   }
   if (f.instructions.length > 1000) return "Instruksi maksimal 1000 karakter.";
+  return null;
+}
+
+/**
+ * Alasan job pasti gagal karena alat wajib tidak ada, atau `null`. Transkripsi (whisper) bukan
+ * penghalang: tanpa itu job tetap jalan tanpa subtitle.
+ */
+export function toolBlocker(sourceKind: JobForm["sourceKind"], tools: ToolsStatus | null): string | null {
+  if (!tools) return null;
+  if (!tools.ffmpeg || !tools.ffprobe) return "FFmpeg/ffprobe tidak ditemukan di PATH.";
+  if (sourceKind === "url" && !tools.ytdlp) {
+    return "yt-dlp tidak ditemukan. Jalankan scripts/setup-models.sh ytdlp (atau set TATTA_YTDLP_BIN), lalu mulai ulang aplikasi.";
+  }
   return null;
 }
 
