@@ -3,6 +3,7 @@
 
 mod commands;
 mod jobs;
+mod media;
 mod review;
 mod settings;
 
@@ -33,9 +34,12 @@ pub fn run() {
             // Model whisper hasil bundling ada di folder resource; sidecar di sebelah executable.
             let resources: Vec<_> = app.path().resource_dir().into_iter().collect();
             app.manage(ToolPaths::from_env_with(&resources));
-            app.manage(AppPaths {
-                projects_dir: app.path().app_data_dir()?.join("projects"),
-            });
+            let projects_dir = app.path().app_data_dir()?.join("projects");
+            // Pratinjau klip lewat http loopback (asset:// dan blob: tidak memutar di WebKitGTK).
+            let media = media::MediaServer::start(projects_dir.clone())
+                .map_err(|e| format!("server media gagal dimulai: {e}"))?;
+            app.manage(media);
+            app.manage(AppPaths { projects_dir });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -54,6 +58,7 @@ pub fn run() {
             commands::set_clip_approval,
             commands::rerender_clip,
             commands::export_approved,
+            commands::media_base,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan aplikasi Tatta");

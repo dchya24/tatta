@@ -114,8 +114,12 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
   `run_job` sungguhan, tetapi rantai webview → IPC → pipeline belum diuji lewat jendela asli.
   Pratinjau video lewat protokol asset memakai WebKitGTK di Linux dan butuh plugin GStreamer
   (`gst-plugins-good` untuk qtdemux/autoaudiosink, `gst-libav` untuk H.264). Tanpa `gst-plugins-good`,
-  membuat elemen `<video>` membuat tampilan hitam (teramati 2026-12-03); pratinjau kini dimuat hanya
-  saat tombol "Muat pratinjau" diklik. Pemutaran setelah plugin terpasang belum diverifikasi. Reframe wajah di desktop belum aktif (selalu blur-fit). Pencarian
+  membuat elemen `<video>` membuat tampilan hitam (teramati 2026-12-03); pratinjau dimuat hanya saat
+  tombol "Muat pratinjau" diklik. Dengan plugin lengkap, `asset://` dan `blob:` tetap tidak memutar
+  di WebKitGTK (video hitam, `stalled`), jadi pratinjau memakai server http loopback (`media.rs`:
+  127.0.0.1, token acak, cek Host, hanya `projects/<id>/*.mp4`, Range). Terverifikasi: WebKitGTK
+  memutar klip nyata dari server itu (harness di luar aplikasi). Belum: pemutaran di jendela Tauri
+  asli (origin `tauri://localhost` + CSP), macOS/Windows. Reframe wajah di desktop belum aktif (selalu blur-fit). Pencarian
   alat (`ToolPaths::resolve`) membaca env, checkout pengembangan, lalu sidecar di sebelah executable
   dan model di folder resource. Bundling (`scripts/prepare-sidecars.sh` + `tauri.bundle.conf.json`)
   terverifikasi di Linux x86_64 sampai `.deb` (554 MiB): whisper-cli statis jalan, yt-dlp mandiri

@@ -33,6 +33,7 @@ export function ClipCard({ projectId, clip, sourceDurationMs, hasTranscript, onC
   // Pratinjau dimuat hanya saat diminta: bila plugin media webview tidak lengkap (mis. Linux tanpa
   // gst-plugins-good), elemen <video> bisa menjatuhkan seluruh tampilan, jadi jangan dibuat otomatis.
   const [previewOn, setPreviewOn] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const dirty = isDirty(clip, draft);
   const problem = draftProblem(draft, sourceDurationMs);
@@ -108,7 +109,21 @@ export function ClipCard({ projectId, clip, sourceDurationMs, hasTranscript, onC
 
       <div className="clip__preview">
         {url && previewOn ? (
-          <video key={version} controls preload="metadata" src={url} aria-label={`Pratinjau ${clip.title}`} />
+          <>
+            <video
+              key={version}
+              controls
+              preload="metadata"
+              src={url}
+              aria-label={`Pratinjau ${clip.title}`}
+              onError={(e) => {
+                const err = e.currentTarget.error;
+                setPreviewError(`Pratinjau gagal dimuat (kode ${err?.code ?? "?"}${err?.message ? `: ${err.message}` : ""}).`);
+              }}
+              onLoadedMetadata={() => setPreviewError(null)}
+            />
+            {previewError && <p className="feedback--error" role="alert">{previewError}</p>}
+          </>
         ) : url ? (
           <div className="placeholder">
             <button type="button" onClick={() => setPreviewOn(true)}>

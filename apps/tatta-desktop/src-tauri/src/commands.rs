@@ -229,6 +229,12 @@ pub fn cancel_job(jobs: State<'_, JobManager>, job_id: String) -> bool {
 #[derive(Default)]
 pub struct ReviewLock(pub tokio::sync::Mutex<()>);
 
+/// Alamat dasar server media lokal untuk pratinjau (`http://127.0.0.1:<port>/<token>`).
+#[tauri::command]
+pub fn media_base(media: State<'_, crate::media::MediaServer>) -> String {
+    media.base.clone()
+}
+
 /// Riwayat proyek, terbaru dulu.
 #[tauri::command]
 pub async fn list_project_history(

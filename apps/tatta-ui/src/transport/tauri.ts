@@ -1,4 +1,4 @@
-import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   ClipView,
   ConnectionInfo,
@@ -15,6 +15,12 @@ import type {
 
 /** Transport desktop: memanggil `#[tauri::command]` di `apps/tatta-desktop`. */
 export function createTauriTransport(): TattaTransport {
+  // Pratinjau diputar lewat server http loopback milik backend (asset:// dan blob: tidak memutar di
+  // WebKitGTK). Alamat dasarnya diambil sekali; `mediaUrl` mengembalikan "" sampai tersedia.
+  let mediaBase = "";
+  void invoke<string>("media_base")
+    .then((b) => (mediaBase = b))
+    .catch(() => undefined);
   return {
     settingsStatus: () => invoke<SettingsStatus>("settings_status"),
     saveApiKey: (key) => invoke<void>("save_api_key", { key }),
@@ -40,7 +46,12 @@ export function createTauriTransport(): TattaTransport {
       return invoke<ClipView>("rerender_clip", { projectId, clipId, request, onEvent: channel });
     },
     exportApproved: (projectId) => invoke<ExportResult | null>("export_approved", { projectId }),
-    // Protokol asset Tauri (dibatasi ke folder proyek). `v` memaksa muat ulang setelah render ulang.
-    mediaUrl: (path, version = 0) => `${convertFileSrc(path)}?v=${version}`,
+    // `<base>/<id proyek>/<nama file>`; `v` memaksa muat ulang setelah render ulang.
+    mediaUrl: (path, version = 0) => {
+      const parts = path.split(/[\\/]/).filter(Boolean);
+      const [project, file] = parts.slice(-2);
+      if (!mediaBase || !project || !file) return "";
+      return `${mediaBase}/${encodeURIComponent(project)}/${encodeURIComponent(file)}?v=${version}`;
+    },
   };
 }
