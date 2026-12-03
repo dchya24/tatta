@@ -117,6 +117,7 @@ fn options(
         subtitle_style: SubtitleStyle::default(),
         reframe,
         render: true,
+        reuse_work: false,
     }
 }
 
@@ -366,5 +367,68 @@ async fn reframe_without_detector_uses_blur_fit_with_subtitles() {
     assert_eq!((out.width, out.height), (1080, 1920));
     let ass = std::fs::read_to_string(opts.out_dir.join("work/clip-01.ass")).unwrap();
     assert!(ass.contains("PlayResX: 1080") && ass.contains("PlayResY: 1920"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn reuse_work_skips_transcription_when_fresh() {
+    if !ffmpeg_has("-encoders", "libx264") {
+        return;
+    }
+    let dir = tmp("reuse");
+    let input = make_source(&dir, false);
+    let seg = |text: &str| Transcript {
+        language: Some("id".into()),
+        segments: vec![TranscriptSegment {
+            start_ms: 2_500,
+            end_ms: 4_400,
+            text: text.into(),
+            words: words(),
+        }],
+    };
+    let sink = CollectingSink::default();
+    let ctx = JobContext {
+        job_id: "e2e".into(),
+        sink: &sink,
+    };
+    let mut opts = options(&dir, input, false, None);
+    opts.render = false;
+    opts.language = Some("id".into());
+    let curator = FakeCurator {
+        clips: vec![candidate()],
+    };
+
+    let first = FakeTranscriber {
+        transcript: seg("pertama"),
+    };
+    run_clip_job(&ctx, &opts, &curator, Some(&first), None)
+        .await
+        .unwrap();
+
+    // Tanpa reuse: transkriber kedua dipakai.
+    let second = FakeTranscriber {
+        transcript: seg("kedua"),
+    };
+    let r = run_clip_job(&ctx, &opts, &curator, Some(&second), None)
+        .await
+        .unwrap();
+    assert_eq!(r.transcript.segments[0].text, "kedua");
+
+    // Dengan reuse: transkrip cache ("kedua") dipakai, transkriber ketiga diabaikan.
+    opts.reuse_work = true;
+    let third = FakeTranscriber {
+        transcript: seg("ketiga"),
+    };
+    let r = run_clip_job(&ctx, &opts, &curator, Some(&third), None)
+        .await
+        .unwrap();
+    assert_eq!(r.transcript.segments[0].text, "kedua");
+
+    // Bahasa berbeda membatalkan cache.
+    opts.language = Some("en".into());
+    let r = run_clip_job(&ctx, &opts, &curator, Some(&third), None)
+        .await
+        .unwrap();
+    assert_eq!(r.transcript.segments[0].text, "ketiga");
     let _ = std::fs::remove_dir_all(&dir);
 }

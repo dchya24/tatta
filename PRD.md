@@ -258,7 +258,7 @@ Prioritas: **P0** = wajib MVP, **P1** = diinginkan MVP, **P2** = pasca-MVP.
 
 | Area | Target |
 | :--- | :--- |
-| **Performa** | Video 60 menit 1080p diproses end-to-end (3 klip) dalam ≤ 15 menit pada laptop modern dengan encoder HW dan GPU/CPU kuat; progres tampil dalam ≤ 1 detik setelah dimulai. Angka final ditetapkan setelah benchmark M1–M3. |
+| **Performa** | Video 60 menit 1080p diproses end-to-end (3 klip) dalam ≤ 15 menit pada laptop modern dengan encoder HW dan GPU/CPU kuat; progres tampil dalam ≤ 1 detik setelah dimulai. Angka final ditetapkan setelah benchmark M1–M3. Catatan pengukuran awal: whisper.cpp `large-v3-turbo-q5_0` di CPU 12 thread ≈ 1x realtime (160 dtk audio ≈ 175 dtk), sehingga target 15 menit untuk video 60 menit tidak tercapai tanpa GPU, model lebih kecil, atau VAD. |
 | **Memori** | Tidak memuat video penuh ke RAM; seluruh media dialirkan via file dan pipe. Puncak RAM aplikasi ≤ 2 GB di luar proses sidecar. |
 | **Ketahanan** | Job resumable; crash tidak merusak proyek (SQLite WAL, tulis atomik). Subprocess yatim dibersihkan saat aplikasi keluar. |
 | **Privasi** | Media tidak meninggalkan perangkat kecuali proxy yang diunggah ke Gemini atas pengaturan pengguna. Tidak ada telemetri tanpa persetujuan eksplisit. |

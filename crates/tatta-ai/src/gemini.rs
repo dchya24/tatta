@@ -33,12 +33,19 @@ struct UploadedFile {
     mime_type: String,
 }
 
+/// ID model Gemini selalu huruf kecil tanpa awalan `models/`; nama tampilan seperti
+/// `Gemini-2.5-Flash` ditolak API (HTTP 400 "unexpected model name format").
+pub fn normalize_model_id(raw: &str) -> String {
+    let t = raw.trim();
+    t.strip_prefix("models/").unwrap_or(t).trim().to_lowercase()
+}
+
 impl GeminiProvider {
     pub fn new(api_key: impl Into<String>, model: impl Into<String>) -> Self {
         Self {
             client: Client::new(),
             api_key: api_key.into(),
-            model: model.into(),
+            model: normalize_model_id(&model.into()),
             base_url: DEFAULT_BASE_URL.to_owned(),
         }
     }
@@ -332,6 +339,16 @@ async fn check(resp: Response) -> Result<Response, AiError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn normalizes_model_ids() {
+        assert_eq!(normalize_model_id("Gemini-2.5-Flash"), "gemini-2.5-flash");
+        assert_eq!(
+            normalize_model_id(" models/gemini-3.5-flash "),
+            "gemini-3.5-flash"
+        );
+        assert_eq!(normalize_model_id("gemini-3.8-flash"), "gemini-3.8-flash");
+    }
+
     use super::*;
 
     #[test]

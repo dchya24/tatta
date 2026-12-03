@@ -112,7 +112,54 @@ pub fn parse_whisper_json(json: &str) -> Result<(Option<String>, Vec<WordTimesta
             }),
         }
     }
+    spread_zero_durations(&mut words);
     Ok((language, words))
+}
+
+/// Durasi minimum (ms) untuk kata yang tidak punya jangkar waktu di akhir daftar.
+const MIN_WORD_MS: u64 = 80;
+
+/// whisper.cpp dengan `-ml 1` sering memberi beberapa kata berurutan timestamp yang sama
+/// (durasi nol) lalu satu kata dengan durasi sebenarnya. Satu run kata berdurasi nol beserta kata
+/// berdurasi positif sesudahnya dianggap membagi rentang itu; rentang dibagi sebanding jumlah
+/// huruf. Hasilnya monoton dan tidak ada kata berdurasi nol, sehingga subtitle per kata tidak
+/// melompat. Ini perkiraan, bukan waktu ucap sebenarnya.
+fn spread_zero_durations(words: &mut [WordTimestamp]) {
+    let mut i = 0;
+    while i < words.len() {
+        if words[i].end_ms > words[i].start_ms {
+            i += 1;
+            continue;
+        }
+        // words[i..j] berdurasi nol; j (bila ada) adalah jangkar berdurasi positif.
+        let mut j = i;
+        while j < words.len() && words[j].end_ms <= words[j].start_ms {
+            j += 1;
+        }
+        let start = words[i].start_ms;
+        let (last, end) = if j < words.len() {
+            (j, words[j].end_ms)
+        } else {
+            let last = words.len() - 1;
+            (last, start + MIN_WORD_MS * (last - i + 1) as u64)
+        };
+        let weights: Vec<u64> = words[i..=last]
+            .iter()
+            .map(|w| w.text.chars().count().max(1) as u64)
+            .collect();
+        let total: u64 = weights.iter().sum();
+        let span = end.saturating_sub(start);
+        let mut acc = 0u64;
+        let mut cursor = start;
+        for (w, weight) in words[i..=last].iter_mut().zip(&weights) {
+            acc += weight;
+            let to = start + span * acc / total;
+            w.start_ms = cursor;
+            w.end_ms = to.max(cursor);
+            cursor = w.end_ms;
+        }
+        i = last + 1;
+    }
 }
 
 /// Mengelompokkan kata menjadi segmen: pecah setelah tanda akhir kalimat, jeda panjang,
@@ -297,5 +344,51 @@ mod tests {
         assert!(a.windows(2).any(|w| w == ["-t", "4"]));
         let auto = whisper_args(Path::new("m"), Path::new("a"), Path::new("a"), None, None);
         assert!(auto.windows(2).any(|w| w == ["-l", "auto"]));
+    }
+
+    /// Keluaran asli `whisper-cli` 1.x (`-oj -ml 1 -sow`, model large-v3-turbo-q5_0): ada segmen
+    /// pembuka kosong (`[_BEG_]`) dan tiap kata berspasi di depan.
+    #[test]
+    fn parses_real_whisper_cli_output() {
+        let json = r#"{"result":{"language":"id"},"transcription":[
+            {"offsets":{"from":0,"to":20},"text":""},
+            {"offsets":{"from":20,"to":4040},"text":" Terima"},
+            {"offsets":{"from":4040,"to":7410},"text":" kasih"},
+            {"offsets":{"from":7410,"to":10770},"text":" telah"},
+            {"offsets":{"from":10770,"to":16200},"text":" menonton!"}]}"#;
+        let (lang, words) = parse_whisper_json(json).expect("json valid");
+        assert_eq!(lang.as_deref(), Some("id"));
+        let texts: Vec<_> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["Terima", "kasih", "telah", "menonton!"]);
+        assert_eq!((words[0].start_ms, words[3].end_ms), (20, 16_200));
+    }
+
+    #[test]
+    fn spreads_zero_duration_runs_over_anchor_span() {
+        // Dari keluaran asli: "Tell me what" berdurasi nol, "you" menjadi jangkar.
+        let json = r#"{"result":{"language":"en"},"transcription":[
+            {"offsets":{"from":11200,"to":11200},"text":" Tell"},
+            {"offsets":{"from":11200,"to":11200},"text":" me"},
+            {"offsets":{"from":11200,"to":11200},"text":" what"},
+            {"offsets":{"from":11200,"to":11580},"text":" you"},
+            {"offsets":{"from":11580,"to":13200},"text":" know"}]}"#;
+        let (_, w) = parse_whisper_json(json).expect("json valid");
+        assert_eq!(w.len(), 5);
+        assert!(w.iter().all(|x| x.end_ms > x.start_ms), "{w:?}");
+        assert!(w.windows(2).all(|p| p[0].end_ms <= p[1].start_ms));
+        assert_eq!((w[0].start_ms, w[3].end_ms), (11_200, 11_580));
+        assert_eq!((w[4].start_ms, w[4].end_ms), (11_580, 13_200));
+    }
+
+    #[test]
+    fn trailing_zero_duration_words_get_minimum_duration() {
+        let json = r#"{"transcription":[
+            {"offsets":{"from":1000,"to":1500},"text":" ok"},
+            {"offsets":{"from":2000,"to":2000},"text":" a"},
+            {"offsets":{"from":2000,"to":2000},"text":" b"}]}"#;
+        let (_, w) = parse_whisper_json(json).expect("json valid");
+        assert_eq!((w[0].start_ms, w[0].end_ms), (1000, 1500));
+        assert!(w[1].end_ms > w[1].start_ms && w[2].end_ms > w[2].start_ms);
+        assert_eq!(w[1].end_ms, w[2].start_ms);
     }
 }

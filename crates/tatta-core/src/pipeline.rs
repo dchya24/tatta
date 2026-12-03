@@ -3,7 +3,7 @@
 //! M3: Ingest → Prepare → Transcribe → Curate → Refine → Reframe → Render (9:16 + subtitle).
 //! Checkpoint SQLite dan resume menyusul di M4.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tatta_ai::{ClipCuratorProvider, CurateRequest, TranscriptionProvider};
 use tatta_types::{
@@ -60,6 +60,10 @@ pub struct ClipJobOptions {
     pub reframe: Option<ReframeConfig>,
     /// `false` = berhenti setelah kurasi dan refine (hanya menulis `candidates.json`).
     pub render: bool,
+    /// Pakai ulang `proxy.mp4`, `audio.wav`, dan `transcript.json` di `work/` bila masih segar
+    /// (tidak lebih tua dari sumber/audio, dan bahasa transkrip cocok). Berguna untuk mengulang
+    /// kurasi tanpa transkripsi ulang. Perubahan profil proxy tidak terdeteksi.
+    pub reuse_work: bool,
 }
 
 #[derive(Debug)]
@@ -72,6 +76,34 @@ pub struct ClipJobResult {
 
 fn io_err(what: &str, e: impl std::fmt::Display) -> TattaError {
     TattaError::Io(format!("{what}: {e}"))
+}
+
+/// Artefak di `work/` boleh dipakai ulang bila tidak kosong dan tidak lebih tua dari
+/// `newer_than`.
+async fn reusable(path: &Path, newer_than: &Path) -> bool {
+    let (Ok(a), Ok(b)) = (
+        tokio::fs::metadata(path).await,
+        tokio::fs::metadata(newer_than).await,
+    ) else {
+        return false;
+    };
+    a.len() > 0 && matches!((a.modified(), b.modified()), (Ok(am), Ok(bm)) if am >= bm)
+}
+
+/// Transkrip cache dipakai bila segar dan bahasanya cocok dengan yang diminta (jika ada).
+async fn load_cached_transcript(
+    path: &Path,
+    audio: &Path,
+    language: Option<&str>,
+) -> Option<Transcript> {
+    if !reusable(path, audio).await {
+        return None;
+    }
+    let tr: Transcript = serde_json::from_slice(&tokio::fs::read(path).await.ok()?).ok()?;
+    match (language, tr.language.as_deref()) {
+        (Some(want), got) if got != Some(want) => None,
+        _ => Some(tr),
+    }
 }
 
 async fn write_json<T: serde::Serialize>(path: PathBuf, value: &T) -> TattaResult<()> {
@@ -122,24 +154,47 @@ pub async fn run_clip_job(
     // Prepare: proxy untuk AI + audio WAV untuk Whisper dan deteksi jeda
     let proxy_path = work_dir.join("proxy.mp4");
     ctx.progress(JobStage::Prepare, 0.0, "membuat proxy analisis");
-    compress::build_proxy(&source, &proxy_path, &opts.proxy, |p| {
-        ctx.progress(JobStage::Prepare, p * 0.8, "membuat proxy analisis");
-    })
-    .await?;
+    if opts.reuse_work && reusable(&proxy_path, &input).await {
+        ctx.progress(JobStage::Prepare, 80.0, "memakai ulang proxy");
+    } else {
+        compress::build_proxy(&source, &proxy_path, &opts.proxy, |p| {
+            ctx.progress(JobStage::Prepare, p * 0.8, "membuat proxy analisis");
+        })
+        .await?;
+    }
 
     let audio_path = work_dir.join("audio.wav");
     let has_audio_file = if source.has_audio {
-        audio::extract_audio(&source, &audio_path, |p| {
-            ctx.progress(JobStage::Prepare, 80.0 + p * 0.2, "mengekstrak audio");
-        })
-        .await?;
+        if opts.reuse_work && reusable(&audio_path, &input).await {
+            ctx.progress(JobStage::Prepare, 100.0, "memakai ulang audio");
+        } else {
+            audio::extract_audio(&source, &audio_path, |p| {
+                ctx.progress(JobStage::Prepare, 80.0 + p * 0.2, "mengekstrak audio");
+            })
+            .await?;
+        }
         true
     } else {
         false
     };
 
     // Transcribe
+    let transcript_path = work_dir.join("transcript.json");
+    let cached = if opts.reuse_work && transcriber.is_some() && has_audio_file {
+        load_cached_transcript(&transcript_path, &audio_path, opts.language.as_deref()).await
+    } else {
+        None
+    };
     let transcript = match (transcriber, has_audio_file) {
+        _ if cached.is_some() => {
+            let tr = cached.unwrap_or_default();
+            ctx.progress(
+                JobStage::Transcribe,
+                100.0,
+                format!("{} segmen (memakai ulang)", tr.segments.len()),
+            );
+            tr
+        }
         (Some(t), true) => {
             ctx.progress(JobStage::Transcribe, 0.0, "transkripsi");
             let tr = t
@@ -151,7 +206,7 @@ pub async fn run_clip_job(
                 )
                 .await
                 .map_err(TattaError::from)?;
-            write_json(work_dir.join("transcript.json"), &tr).await?;
+            write_json(transcript_path.clone(), &tr).await?;
             ctx.progress(
                 JobStage::Transcribe,
                 100.0,

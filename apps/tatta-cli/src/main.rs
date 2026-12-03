@@ -5,7 +5,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use tatta_ai::{GeminiProvider, TranscriptionProvider};
 use tatta_core::pipeline::{ClipJobOptions, JobContext, run_clip_job};
 use tatta_core::reframe::analyze::ReframeConfig;
-use tatta_core::tools::{OPTIONAL_TOOLS, REQUIRED_TOOLS, probe_tool};
+use tatta_core::tools::{OPTIONAL_TOOLS, REQUIRED_TOOLS, probe_tool_at};
 use tatta_core::transcribe::whisper::WhisperCpp;
 use tatta_core::vision::detect::FaceDetector;
 use tatta_types::{
@@ -87,6 +87,9 @@ struct ClipArgs {
     /// Hanya kurasi dan tulis candidates.json, tanpa memotong video.
     #[arg(long)]
     no_render: bool,
+    /// Pakai ulang proxy, audio, dan transkrip di `<out>/work` bila masih segar (retry cepat).
+    #[arg(long)]
+    reuse_work: bool,
     /// Tinggi proxy analisis (px).
     #[arg(long, default_value_t = 360)]
     proxy_height: u32,
@@ -140,7 +143,10 @@ impl ProgressSink for StderrSink {
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+        )
         .with_writer(std::io::stderr)
         .init();
 
@@ -194,6 +200,7 @@ async fn clip(a: ClipArgs) -> Result<(), TattaError> {
             ..ReframeConfig::default()
         }),
         render: !a.no_render,
+        reuse_work: a.reuse_work,
     };
     let mut detector: Option<Box<dyn FaceDetector>> = match (&a.face_model, a.no_reframe) {
         (Some(m), false) => Some(make_detector(m)?),
@@ -253,7 +260,14 @@ fn doctor() -> ExitCode {
     let mut ok = true;
     for (names, required) in [(&REQUIRED_TOOLS[..], true), (&OPTIONAL_TOOLS[..], false)] {
         for name in names {
-            let status = probe_tool(name);
+            // whisper-cli bisa ditunjuk lewat TATTA_WHISPER_BIN (sama seperti `clip`).
+            let bin = match *name {
+                "whisper-cli" => {
+                    std::env::var("TATTA_WHISPER_BIN").unwrap_or_else(|_| name.to_string())
+                }
+                _ => name.to_string(),
+            };
+            let status = probe_tool_at(name, &bin);
             match status.version {
                 Some(v) => println!("ok       {name}: {v}"),
                 None if required => {

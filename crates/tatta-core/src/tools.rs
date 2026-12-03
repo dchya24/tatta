@@ -24,16 +24,27 @@ fn version_args(name: &str) -> &'static [&'static str] {
 
 /// Menjalankan `<name> --version` dan mengambil baris pertama.
 pub fn probe_tool(name: &str) -> ToolStatus {
-    let version = Command::new(name)
+    probe_tool_at(name, name)
+}
+
+/// Seperti [`probe_tool`], tetapi menjalankan `bin` (mis. path dari env) dengan argumen versi
+/// milik tool `name`.
+pub fn probe_tool_at(name: &str, bin: &str) -> ToolStatus {
+    let version = Command::new(bin)
         .args(version_args(name))
         .output()
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .next()
-                .map(str::to_owned)
+            // Beberapa tool (mis. whisper-cli --help) menulis ke stderr.
+            let pick = |b: &[u8]| {
+                String::from_utf8_lossy(b)
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .map(str::to_owned)
+            };
+            pick(&o.stdout).or_else(|| pick(&o.stderr))
         });
     ToolStatus {
         name: name.to_owned(),

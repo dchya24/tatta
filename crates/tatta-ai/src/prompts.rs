@@ -44,12 +44,22 @@ pub fn response_schema() -> Value {
     })
 }
 
+/// Model sering mengembalikan klip yang tidak valid (timestamp terbalik, tumpang tindih), jadi
+/// diminta lebih banyak kandidat dari yang dibutuhkan; `finalize_clips` memilih yang terbaik.
+pub const EXTRA_CANDIDATES: u32 = 2;
+
+/// Jumlah klip yang diminta ke model untuk `clip_count` klip akhir.
+pub fn requested_clip_count(clip_count: u32) -> u32 {
+    clip_count.saturating_add(EXTRA_CANDIDATES)
+}
+
 pub fn build_user_prompt(req: &CurateRequest) -> String {
     let mut p = format!(
-        "Analyze the attached video (total length {:.1} seconds) and select the {} best clips.\n\
+        "Analyze the attached video (total length {:.1} seconds) and select the {} best, \
+         non-overlapping clips, ranked best first.\n\
          Each clip must be between {} and {} seconds long.\n",
         req.source_duration_ms as f64 / 1000.0,
-        req.clip_count,
+        requested_clip_count(req.clip_count),
         req.min_clip_secs,
         req.max_clip_secs
     );
@@ -116,11 +126,21 @@ pub fn finalize_clips(raw: Vec<RawClip>, l: ClipLimits) -> Result<Vec<ClipCandid
     let min_ms = u64::from(l.min_secs) * 1000;
     let max_ms = u64::from(l.max_secs) * 1000;
 
+    let returned = raw.len();
     let mut valid: Vec<ClipCandidate> = raw
         .into_iter()
         .filter(|c| c.start_seconds.is_finite() && c.end_seconds.is_finite())
         .filter_map(|c| {
             let start_ms = (c.start_seconds.max(0.0) * 1000.0).round() as u64;
+            if start_ms >= l.source_duration_ms {
+                tracing::warn!(
+                    "klip dibuang: mulai di luar durasi video (judul={:?}, start={:.1}s, durasi={:.1}s)",
+                    c.title.trim(),
+                    c.start_seconds,
+                    l.source_duration_ms as f64 / 1000.0
+                );
+                return None;
+            }
             let end_ms =
                 ((c.end_seconds.max(0.0) * 1000.0).round() as u64).min(l.source_duration_ms);
             let cand = ClipCandidate {
@@ -134,7 +154,12 @@ pub fn finalize_clips(raw: Vec<RawClip>, l: ClipLimits) -> Result<Vec<ClipCandid
             match cand.validate(l.source_duration_ms, min_ms, max_ms) {
                 Ok(()) => Some(cand),
                 Err(e) => {
-                    tracing::warn!("klip dibuang: {e}");
+                    tracing::warn!(
+                        "klip dibuang: {e} (judul={:?}, start={:.1}s, end={:.1}s)",
+                        c.title.trim(),
+                        c.start_seconds,
+                        c.end_seconds
+                    );
                     None
                 }
             }
@@ -157,6 +182,12 @@ pub fn finalize_clips(raw: Vec<RawClip>, l: ClipLimits) -> Result<Vec<ClipCandid
         }
     }
 
+    if kept.len() < returned.min(l.clip_count as usize) || returned < l.clip_count as usize {
+        tracing::warn!(
+            "model mengembalikan {returned} klip, dipakai {} (sisanya tidak valid/tumpang tindih)",
+            kept.len()
+        );
+    }
     if kept.is_empty() {
         return Err(AiError::InvalidResponse(
             "tidak ada klip valid dalam respons model".into(),
@@ -223,6 +254,17 @@ mod tests {
     }
 
     #[test]
+    fn drops_clips_starting_beyond_video_duration() {
+        // Dari keluaran Gemini asli: klip dikarang di luar durasi video (701 dtk).
+        let mut l = limits();
+        l.source_duration_ms = 701_000;
+        let out =
+            finalize_clips(vec![raw(90.0, 100.0, 140.0), raw(95.0, 713.0, 800.0)], l).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].start_ms, 100_000);
+    }
+
+    #[test]
     fn clamps_end_to_source_duration() {
         let mut l = limits();
         l.source_duration_ms = 130_000;
@@ -234,6 +276,27 @@ mod tests {
     fn empty_result_is_error() {
         assert!(finalize_clips(vec![raw(80.0, 0.0, 1.0)], limits()).is_err());
         assert!(parse_clips("not json", limits()).is_err());
+    }
+
+    #[test]
+    fn prompt_requests_extra_candidates() {
+        use std::path::PathBuf;
+        let req = CurateRequest {
+            job_id: "j".into(),
+            proxy_path: PathBuf::from("p.mp4"),
+            transcript: Default::default(),
+            source_duration_ms: 60_000,
+            clip_count: 3,
+            min_clip_secs: 10,
+            max_clip_secs: 30,
+            language: None,
+            extra_instructions: None,
+        };
+        let p = build_user_prompt(&req);
+        assert!(p.contains("select the 5 best"), "{p}");
+        assert_eq!(requested_clip_count(3), 5);
+        // Hasil akhir tetap dipotong ke clip_count oleh finalize_clips.
+        assert_eq!(requested_clip_count(u32::MAX), u32::MAX);
     }
 
     #[test]

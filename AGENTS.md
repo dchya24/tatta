@@ -7,7 +7,7 @@ kode dan PRD berbeda, tanyakan dulu atau perbarui PRD dalam perubahan yang sama.
 ## Status
 
 Desktop-first, Gemini-only untuk MVP. Roadmap: M0 scaffold ✅ · M1 vertical slice CLI ✅ ·
-M2 transkrip/silence-snap/subtitle ✅ kode (belum diuji dengan whisper.cpp dan Gemini asli) ·
+M2 transkrip/silence-snap/subtitle ✅ (diuji 1 trailer EN: whisper.cpp + Gemini asli; belum diuji pada video panjang/Indonesia) ·
 M3 reframe 9:16 ✅ kode (belum diuji dengan model wajah dan footage nyata) · M4 UI Tauri · M5 yt-dlp · M6 beta.
 Web (Axum), provider OpenAI/Claude, dan agent mode (`takka-core`) adalah Fase 2.
 
@@ -84,9 +84,22 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
 
 ## Hal yang belum diverifikasi (jangan dianggap fakta)
 
-- Nama model Gemini default dan format request File API ditulis dari dokumentasi yang
-  hasil pencariannya tidak konsisten; verifikasi dengan panggilan nyata sebelum dipercaya.
-- Format JSON `whisper-cli` (`-ojf`/`-ml 1`) diurai berdasarkan contoh; verifikasi dengan binary asli.
+- Gemini: alur File API + `generateContent` terverifikasi dengan panggilan nyata (trailer 161 dtk,
+  `gemini-3.8-flash`). ID model harus huruf kecil (`gemini-3.8-flash`, bukan nama tampilan
+  `Gemini-3.8-Flash`; itu menghasilkan HTTP 400 "unexpected model name format"). Default
+  `gemini-3.5-flash` ada di ListModels tetapi belum dijalankan. Kualitas kurasi pada video panjang,
+  biaya token, dan latensi belum diukur. `GeminiProvider` menormalkan ID (huruf kecil, tanpa `models/`).
+  `gemini-2.5-flash` ditolak API untuk pengguna baru (HTTP 404); `gemini-3.5-flash-lite` berhasil
+  mengurasi video Indonesia 11,7 menit (1 dari 3 klip diminta, 0–65,5 dtk, skor 0,90). Model flash
+  sempat HTTP 503 "high demand" berulang; gunakan `--reuse-work` untuk retry tanpa transkripsi ulang.
+  Gemini kerap mengarang klip di luar durasi video (mis. start 713 dtk pada video 701 dtk; ±2 klip
+  per panggilan); dibuang oleh `finalize_clips`, dan prompt meminta N+2 kandidat (`EXTRA_CANDIDATES`)
+  agar tetap dapat N klip. Penyebab halusinasi durasi belum diselidiki.
+- `whisper-cli` (`-oj -ml 1 -sow`, large-v3-turbo-q5_0): format JSON terverifikasi dengan binary
+  asli. Timestamp kata tidak andal: ±24% kata berdurasi nol (ditambal `spread_zero_durations`,
+  perkiraan, bukan waktu ucap asli); `--dtw` tidak mengubah keluaran `-oj`; `-ojf` + `t_dtw` belum
+  dicoba. Whisper berhalusinasi pada audio non-ucapan (klip 16 dtk menghasilkan teks karangan);
+  `--vad` belum dievaluasi. Kecepatan CPU 12 thread ≈ 1x realtime (160 dtk audio ≈ 175 dtk).
 - Parameter reframe (One-Euro, dead zone, ambang scene-cut, skor wajah, gerak mulut sebagai
   sinyal pembicara) adalah tebakan awal; belum disetel pada footage nyata. Detektor UltraFace
   RFB-320 belum dievaluasi terhadap YuNet/SCRFD (PRD §13).

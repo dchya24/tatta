@@ -19,7 +19,7 @@ Ingest → Prepare → Transcribe → Curate (Gemini) → Refine → Reframe →
 | Tahap | Status | Keterangan |
 | :--- | :--- | :--- |
 | Ingest, Prepare, Curate, Render (potong 16:9) | ✅ M1 | ffprobe, proxy 360p/1fps, Gemini File API |
-| Transcribe, Refine, subtitle | ✅ M2 (kode) | whisper.cpp lokal, silence-snap, ASS word-highlight; belum diuji dengan whisper.cpp asli |
+| Transcribe, Refine, subtitle | ✅ M2 (kode) | whisper.cpp lokal, silence-snap, ASS word-highlight; diuji dengan whisper.cpp dan Gemini asli pada 1 trailer; timestamp kata perkiraan, belum diuji pada video panjang/Indonesia |
 | Reframe 9:16 | ✅ M3 (kode) | deteksi wajah ONNX, tracking, pembicara aktif, pan halus, fallback blur-fit; belum diuji dengan model/footage nyata |
 | UI desktop | M4 | Tauri v2 + React |
 | Impor URL YouTube | M5 | yt-dlp |
@@ -33,6 +33,14 @@ Ingest → Prepare → Transcribe → Curate (Gemini) → Refine → Reframe →
   (`whisper-cli`) dan satu model ggml
 - Opsional, untuk reframe berbasis wajah: model ONNX UltraFace RFB-320 (+ build `--features onnx`)
 - Opsional, untuk impor URL (M5): `yt-dlp`
+
+Setup cepat (whisper.cpp + model ggml ke `tools/` dan `models/`, keduanya di-gitignore):
+
+```bash
+cp .env.example .env              # isi GEMINI_API_KEY; ID model harus huruf kecil
+scripts/setup-models.sh all       # build whisper-cli + unduh model (~570 MB)
+source scripts/dev-env.sh         # muat .env dan path tool/model otomatis
+```
 
 Periksa lingkungan:
 
@@ -65,12 +73,14 @@ cargo run -p tatta-cli --features onnx -- clip video.mp4 --reframe auto --out ou
 Mode: `--reframe auto|crop|blur`, atau `--no-reframe` untuk mempertahankan rasio sumber.
 
 Opsi umum: `--no-render` (hanya kurasi), `--min/--max` (durasi klip, detik), `--instructions`,
-`--model` (atau `TATTA_GEMINI_MODEL`), `--no-subtitles`. Jalankan `tatta clip --help` untuk
+`--model` (atau `TATTA_GEMINI_MODEL`), `--no-subtitles`, `--reuse-work` (pakai ulang proxy/audio/
+transkrip di `<out>/work` bila segar, untuk mengulang kurasi tanpa transkripsi ulang). Jalankan `tatta clip --help` untuk
 daftar lengkap. Keluaran: klip `.mp4`, `candidates.json`, dan folder `work/` (proxy, audio,
 transkrip, subtitle).
 
-> Nama model default (`gemini-3.5-flash`) perlu dicocokkan dengan
-> [daftar model Gemini](https://ai.google.dev/gemini-api/docs/models) terbaru.
+> ID model Gemini harus huruf kecil dan sesuai
+> [daftar model Gemini](https://ai.google.dev/gemini-api/docs/models), mis. `gemini-3.8-flash`
+> (bukan `Gemini-3.8-Flash`). Default `gemini-3.5-flash` ada di daftar tetapi belum dijalankan.
 
 ## Pengembangan
 
