@@ -125,7 +125,11 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
   terverifikasi di Linux x86_64 sampai `.deb` (554 MiB): whisper-cli statis jalan, yt-dlp mandiri
   lolos checksum dan jalan, isi paket sesuai (`/usr/bin/{whisper-cli,yt-dlp}`, model di
   `/usr/lib/Tatta/models`). Belum dicoba: memasang paket dan menjalankan job dari instalasi,
-  macOS/Windows, signing, auto-update. ffmpeg/ffprobe belum dibundel (dicari lewat PATH). Dialog pilih folder ekspor belum diuji
+  macOS/Windows, signing, auto-update. ffmpeg/ffprobe belum dibundel (dicari lewat PATH); sebagai gantinya paket mendeklarasikan
+  dependensi (deb/rpm di `tauri.bundle.conf.json`; blok `pacman` ditolak `tauri-build` 2.11) dan layar Persiapan (`system_check.rs`)
+  memeriksa ffmpeg+libx264+libass, keychain, plugin GStreamer, whisper, yt-dlp serta menampilkan
+  perintah pemasangan per distro. Pemeriksaan teruji di mesin ini (semua hijau); `Depends`/`Recommends` `.deb` terverifikasi di
+  metadata paket; `rpm` belum dibangun, dan layar Persiapan belum dilihat di jendela Tauri asli. Dialog pilih folder ekspor belum diuji
   di jendela asli.
 - Retry Gemini: 6 percobaan, jeda 4/8/16/32/60 dtk, pesan progres tampil di tahap Curate. Belum
   diuji terhadap 503 sungguhan; di free-tier kuota/beban tetap bisa menggagalkan job (pakai resume).

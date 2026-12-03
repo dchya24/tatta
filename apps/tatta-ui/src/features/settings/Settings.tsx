@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { describeError, transport, type ModelInfo, type SettingsStatus } from "../../transport";
+import { SystemCheckCard } from "../setup/SystemCheckCard";
 
 type Busy = "load" | "save" | "clear" | "test" | null;
 type Feedback = { tone: "ok" | "error" | "info"; text: string } | null;
@@ -87,6 +88,7 @@ export function Settings() {
         : [{ id: status.model, displayName: `${status.model} (tidak tersedia)` }, ...models];
 
   return (
+    <>
     <section className="card" aria-labelledby="settings-title">
       <h1 id="settings-title">Pengaturan Gemini</h1>
       <p className="muted">
@@ -147,5 +149,7 @@ export function Settings() {
         {feedback?.text ?? ""}
       </p>
     </section>
+    <SystemCheckCard />
+    </>
   );
 }

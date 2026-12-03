@@ -100,6 +100,22 @@ membatalkan stage terkait. Tanpa `--resume`, job dimulai dari awal.
 > [daftar model Gemini](https://ai.google.dev/gemini-api/docs/models), mis. `gemini-3.8-flash`
 > (bukan `Gemini-3.8-Flash`). Default `gemini-3.5-flash` ada di daftar tetapi belum dijalankan.
 
+## Instalasi (paket desktop)
+
+Paket sudah membawa whisper-cli, yt-dlp, dan model whisper. Yang harus ada di sistem:
+
+| Komponen | Wajib? | Linux (Arch / Debian-Ubuntu / Fedora) |
+| :--- | :--- | :--- |
+| FFmpeg + ffprobe, dengan libx264 dan libass | wajib | `ffmpeg` / `ffmpeg` / `ffmpeg` (RPM Fusion, bukan `ffmpeg-free`) |
+| Keychain (secret service) + libdbus | wajib (menyimpan API key) | `gnome-keyring` atau KWallet |
+| Plugin GStreamer untuk pratinjau | disarankan | `gst-plugins-good gst-libav` / `gstreamer1.0-plugins-good gstreamer1.0-libav` / `gstreamer1-plugins-good gstreamer1-libav` |
+
+Paket `.deb` (terverifikasi) dan `.rpm` (belum dibangun) mendeklarasikan dependensi ini
+(`tauri.bundle.conf.json`); paket pacman belum ada (crate `tauri-build` 2.11 belum mengenal blok `pacman`). Saat
+aplikasi dibuka, layar **Persiapan** memeriksa semuanya dan menampilkan perintah pemasangan untuk
+distro Anda; hasil yang sama ada di tab Pengaturan ("Pemeriksaan sistem"). API key Gemini diisi
+sendiri di Pengaturan (BYOK).
+
 ## Aplikasi desktop (M4, dalam pengerjaan)
 
 Butuh Node 22 + pnpm dan, di Linux, paket Tauri (webkit2gtk-4.1, libsoup3, GTK3, libdbus).

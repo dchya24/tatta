@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { transport, type SettingsStatus, type ToolsStatus } from "../../transport";
+import { useCallback, useEffect, useState } from "react";
+import { transport, type SettingsStatus, type SystemCheck, type ToolsStatus } from "../../transport";
+import { SystemCheckCard } from "../setup/SystemCheckCard";
 import { NewJob } from "./NewJob";
 import { CancelledPanel, FailedPanel, FinishedPanel, RunningPanel } from "./JobProgress";
 import { ReviewPage } from "../review/ReviewPage";
@@ -11,11 +12,15 @@ export function JobPage({ active, onOpenSettings }: { active: boolean; onOpenSet
   const [settings, setSettings] = useState<SettingsStatus | null>(null);
   const [tools, setTools] = useState<ToolsStatus | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  // `null` = belum diperiksa; saat tidak siap, layar Persiapan menggantikan form.
+  const [system, setSystem] = useState<SystemCheck | null>(null);
+  const onSystem = useCallback((c: SystemCheck) => setSystem(c), []);
 
   useEffect(() => {
     if (!active || state.phase !== "idle") return;
     transport.settingsStatus().then(setSettings).catch(() => setSettings(null));
     transport.toolsStatus().then(setTools).catch(() => setTools(null));
+    transport.systemCheck().then(setSystem).catch(() => setSystem(null));
   }, [active, state.phase]);
 
   switch (state.phase) {
@@ -39,6 +44,9 @@ export function JobPage({ active, onOpenSettings }: { active: boolean; onOpenSet
     case "cancelled":
       return <CancelledPanel canResume={canResume} onResume={() => void resume()} onBack={reset} />;
     case "idle":
+      if (system && !system.ready) {
+        return <SystemCheckCard title="Persiapan" onResult={onSystem} />;
+      }
       if (settings && !settings.hasKey) {
         return (
           <section className="card">

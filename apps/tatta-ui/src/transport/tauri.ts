@@ -8,6 +8,7 @@ import type {
   ProjectSummary,
   ProjectView,
   SettingsStatus,
+  SystemCheck,
   StartedJob,
   TattaTransport,
   ToolsStatus,
@@ -29,6 +30,7 @@ export function createTauriTransport(): TattaTransport {
     testConnection: (model) => invoke<ConnectionInfo>("test_connection", { model }),
     listModels: () => invoke<ModelInfo[]>("list_models"),
     toolsStatus: () => invoke<ToolsStatus>("tools_status"),
+    systemCheck: () => invoke<SystemCheck>("system_check"),
     pickVideo: () => invoke<string | null>("pick_video"),
     startJob: (request, onEvent) => {
       const channel = new Channel<JobEvent>();

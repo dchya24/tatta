@@ -149,6 +149,29 @@ pub async fn tools_status(tools: State<'_, ToolPaths>) -> Result<ToolsStatusDto,
     .await
 }
 
+/// Pemeriksaan kesiapan sistem untuk layar Persiapan.
+#[tauri::command]
+pub async fn system_check(
+    settings: Shared<'_>,
+    tools: State<'_, ToolPaths>,
+) -> Result<crate::system_check::SystemCheck, TattaError> {
+    let s = settings.inner().clone();
+    let t = tools.inner().clone();
+    blocking(move || {
+        let whisper = probe_tool_at("whisper-cli", &t.whisper_bin)
+            .version
+            .is_some()
+            && t.whisper_model.is_some();
+        let ytdlp = probe_tool_at("yt-dlp", &t.ytdlp_bin).version.is_some();
+        Ok(crate::system_check::gather(
+            whisper,
+            ytdlp,
+            s.keychain_usable(),
+        ))
+    })
+    .await
+}
+
 /// Dialog pemilih file video (native). Mengembalikan `None` bila dibatalkan.
 #[tauri::command]
 pub async fn pick_video(app: AppHandle) -> Result<Option<String>, TattaError> {

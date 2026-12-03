@@ -9,6 +9,7 @@ import type {
   SettingsStatus,
   StageName,
   StartedJob,
+  SystemCheck,
   StartJobRequest,
   TattaError,
   TattaTransport,
@@ -27,10 +28,12 @@ export interface MockOptions {
   latencyMs?: number;
   /** Jeda antar event progres job tiruan. */
   stepMs?: number;
+  /** `blocked` meniru mesin tanpa ffmpeg/keychain (layar Persiapan memblokir). Default `ok`. */
+  setup?: "ok" | "blocked";
 }
 
 export function createMockTransport(opts: MockOptions | number = {}): TattaTransport {
-  const { latencyMs = 250, stepMs = 350 } = typeof opts === "number" ? { latencyMs: opts } : opts;
+  const { latencyMs = 250, stepMs = 350, setup = "ok" } = typeof opts === "number" ? { latencyMs: opts } : opts;
   let projectCounter = 0;
   // Stage yang sudah selesai per proyek: dipakai untuk meniru resume dari checkpoint.
   const completed = new Map<string, number>();
@@ -103,6 +106,21 @@ export function createMockTransport(opts: MockOptions | number = {}): TattaTrans
     async toolsStatus(): Promise<ToolsStatus> {
       await delay(latencyMs / 2);
       return { ffmpeg: true, ffprobe: true, whisperBinary: true, whisperModel: false, ytdlp: true };
+    },
+    async systemCheck(): Promise<SystemCheck> {
+      await delay(latencyMs / 2);
+      const blocked = setup === "blocked";
+      const items = [
+        { id: "ffmpeg", label: "FFmpeg dan ffprobe", ok: !blocked, required: true, impact: "Tanpa FFmpeg, video tidak bisa dibaca, dipotong, atau dirender." },
+        { id: "x264", label: "FFmpeg dengan encoder libx264", ok: !blocked, required: true, impact: "Render MP4 H.264 gagal (ffmpeg dibangun tanpa libx264)." },
+        { id: "keychain", label: "Keychain sistem (secret service)", ok: true, required: true, impact: "API key Gemini tidak bisa disimpan." },
+        { id: "gstreamer", label: "Plugin GStreamer (pratinjau video)", ok: false, required: false, impact: "Pratinjau klip di aplikasi bisa hitam atau membuat tampilan macet." },
+      ];
+      return {
+        items,
+        ready: !blocked,
+        installCommand: blocked ? "sudo pacman -S ffmpeg gst-plugins-good gst-libav" : "sudo pacman -S gst-plugins-good gst-libav",
+      };
     },
     async pickVideo() {
       await delay(latencyMs);

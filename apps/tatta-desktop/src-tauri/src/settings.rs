@@ -67,6 +67,15 @@ impl Settings {
         secrets::save_api_key(self.secrets.as_ref(), key)
     }
 
+    /// Keychain bisa dipakai: tulis, baca, hapus entri uji (tidak menyentuh API key).
+    pub fn keychain_usable(&self) -> bool {
+        const PROBE: &str = "tatta_probe";
+        let ok = self.secrets.set(PROBE, "ok").is_ok()
+            && matches!(self.secrets.get(PROBE), Ok(Some(v)) if v == "ok");
+        let _ = self.secrets.delete(PROBE);
+        ok
+    }
+
     pub fn clear_api_key(&self) -> TattaResult<()> {
         self.secrets.delete(secrets::GEMINI_API_KEY)
     }

@@ -537,3 +537,38 @@ button.link {
 .history__item p {
   margin: 2px 0 0;
 }
+
+/* ---------- pemeriksaan sistem ---------- */
+.syscheck {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+  display: grid;
+  gap: 10px;
+}
+
+.syscheck li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.syscheck li p {
+  margin: 2px 0 0;
+}
+
+.syscheck__ok > span {
+  color: var(--ok, #4caf50);
+}
+
+.syscheck__bad > span {
+  color: var(--danger, #e5534b);
+}
+
+.syscheck__warn > span {
+  color: var(--warn, #d4a017);
+}
+
+.syscheck__fix {
+  margin-top: 8px;
+}

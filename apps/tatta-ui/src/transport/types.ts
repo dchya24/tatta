@@ -144,6 +144,24 @@ export interface ExportResult {
   files: string[];
 }
 
+export interface CheckItem {
+  id: string;
+  label: string;
+  ok: boolean;
+  /** Tanpa item ini job tidak bisa berjalan. */
+  required: boolean;
+  /** Dampak bila tidak ada. */
+  impact: string;
+}
+
+export interface SystemCheck {
+  items: CheckItem[];
+  /** Semua item wajib terpenuhi. */
+  ready: boolean;
+  /** Perintah pemasangan untuk OS/distro ini bila ada yang kurang. */
+  installCommand: string | null;
+}
+
 export interface ToolsStatus {
   ffmpeg: boolean;
   ffprobe: boolean;
@@ -160,6 +178,8 @@ export interface TattaTransport {
   testConnection(model: string): Promise<ConnectionInfo>;
   listModels(): Promise<ModelInfo[]>;
   toolsStatus(): Promise<ToolsStatus>;
+  /** Pemeriksaan kesiapan sistem untuk layar Persiapan. */
+  systemCheck(): Promise<SystemCheck>;
   /** Dialog pemilih file native; `null` bila dibatalkan. */
   pickVideo(): Promise<string | null>;
   /** Memulai job; event berikutnya dikirim ke `onEvent`. Menolak bila request tidak valid. */

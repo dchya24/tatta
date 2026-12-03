@@ -6,6 +6,7 @@ mod jobs;
 mod media;
 mod review;
 mod settings;
+mod system_check;
 
 use std::sync::Arc;
 
@@ -50,6 +51,7 @@ pub fn run() {
             commands::test_connection,
             commands::list_models,
             commands::tools_status,
+            commands::system_check,
             commands::pick_video,
             commands::start_job,
             commands::cancel_job,
