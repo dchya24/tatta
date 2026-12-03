@@ -30,6 +30,9 @@ export function ClipCard({ projectId, clip, sourceDurationMs, hasTranscript, onC
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  // Pratinjau dimuat hanya saat diminta: bila plugin media webview tidak lengkap (mis. Linux tanpa
+  // gst-plugins-good), elemen <video> bisa menjatuhkan seluruh tampilan, jadi jangan dibuat otomatis.
+  const [previewOn, setPreviewOn] = useState(false);
 
   const dirty = isDirty(clip, draft);
   const problem = draftProblem(draft, sourceDurationMs);
@@ -104,8 +107,17 @@ export function ClipCard({ projectId, clip, sourceDurationMs, hasTranscript, onC
       </header>
 
       <div className="clip__preview">
-        {url ? (
+        {url && previewOn ? (
           <video key={version} controls preload="metadata" src={url} aria-label={`Pratinjau ${clip.title}`} />
+        ) : url ? (
+          <div className="placeholder">
+            <button type="button" onClick={() => setPreviewOn(true)}>
+              Muat pratinjau
+            </button>
+            <p className="muted">
+              Linux: bila layar menjadi hitam, pasang plugin GStreamer (gst-plugins-good dan gst-libav).
+            </p>
+          </div>
         ) : (
           <p className="muted placeholder">
             {clip.outputPath ? "Pratinjau tidak tersedia di mode ini." : "Klip belum dirender."}

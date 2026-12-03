@@ -113,7 +113,9 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
 - Aplikasi desktop (M4): UI diuji di browser (backend tiruan) dan backend lewat tes dan
   `run_job` sungguhan, tetapi rantai webview → IPC → pipeline belum diuji lewat jendela asli.
   Pratinjau video lewat protokol asset memakai WebKitGTK di Linux dan butuh plugin GStreamer
-  H.264; belum diverifikasi. Reframe wajah di desktop belum aktif (selalu blur-fit). Pencarian
+  (`gst-plugins-good` untuk qtdemux/autoaudiosink, `gst-libav` untuk H.264). Tanpa `gst-plugins-good`,
+  membuat elemen `<video>` membuat tampilan hitam (teramati 2026-12-03); pratinjau kini dimuat hanya
+  saat tombol "Muat pratinjau" diklik. Pemutaran setelah plugin terpasang belum diverifikasi. Reframe wajah di desktop belum aktif (selalu blur-fit). Pencarian
   alat (`ToolPaths::resolve`) membaca env, checkout pengembangan, lalu sidecar di sebelah executable
   dan model di folder resource. Bundling (`scripts/prepare-sidecars.sh` + `tauri.bundle.conf.json`)
   terverifikasi di Linux x86_64 sampai `.deb` (554 MiB): whisper-cli statis jalan, yt-dlp mandiri

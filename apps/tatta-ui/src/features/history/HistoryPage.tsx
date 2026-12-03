@@ -48,10 +48,15 @@ export function HistoryPage({ active }: { active: boolean }) {
                 {dateFmt.format(new Date(p.createdMs))} · video {formatClock(p.sourceDurationMs)}
                 {p.ready
                   ? ` · ${p.clipCount} klip · ${p.approvedCount} disetujui`
-                  : " · belum selesai diproses"}
+                  : " · belum selesai (gagal atau dibatalkan)"}
               </p>
             </div>
-            <button type="button" disabled={!p.ready} onClick={() => setOpen(p.projectId)}>
+            <button
+              type="button"
+              disabled={!p.ready}
+              title={p.ready ? undefined : "Job ini belum menghasilkan klip (gagal atau dibatalkan)."}
+              onClick={() => setOpen(p.projectId)}
+            >
               Buka
             </button>
           </li>
