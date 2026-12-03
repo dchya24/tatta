@@ -116,7 +116,7 @@ API key disimpan di keychain OS (service `app.tatta.desktop`) dan tidak pernah d
 Whisper dan yt-dlp dicari dengan urutan: variabel
 `TATTA_WHISPER_BIN`, `TATTA_WHISPER_MODEL`, `TATTA_YTDLP_BIN` (menang bila diatur), lalu `tools/`
 dan `models/` hasil `setup-models.sh` di checkout, lalu sidecar hasil bundling (sebelah executable;
-model di folder resource; `scripts/prepare-sidecars.sh`, belum diuji), lalu nama biner di PATH. Jadi tidak perlu
+model di folder resource; `scripts/prepare-sidecars.sh`, lalu `pnpm --filter tatta-desktop tauri build --config "$PWD/apps/tatta-desktop/src-tauri/tauri.bundle.conf.json" --bundles deb`; baru terbukti membangun `.deb` di Linux, belum dipasang), lalu nama biner di PATH. Jadi tidak perlu
 `source scripts/dev-env.sh` untuk desktop. Tanpa model whisper, job tetap jalan tanpa subtitle;
 URL YouTube tanpa yt-dlp ditolak di form dengan pesan jelas. Proyek disimpan di folder data aplikasi (`projects/<id>/`, lengkap dengan `job.db`).
 **Riwayat dan ekspor.** Tab "Riwayat" mendaftar proyek di folder data (terbaru dulu) dan membukanya

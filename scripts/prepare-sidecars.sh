@@ -34,7 +34,17 @@ ytdlp() {
     *) echo "platform tidak didukung: $triple" >&2; exit 1 ;;
   esac
   local out="$tauri/binaries/yt-dlp-$triple$ext"
-  curl -fL -o "$out" "https://github.com/yt-dlp/yt-dlp/releases/latest/download/$asset"
+  local base="https://github.com/yt-dlp/yt-dlp/releases/latest/download"
+  curl -fsSL -o "$out" "$base/$asset"
+  # Verifikasi SHA-256 terhadap daftar checksum resmi di rilis yang sama.
+  local want got
+  want="$(curl -fsSL "$base/SHA2-256SUMS" | awk -v a="$asset" '$2 == a {print $1}')"
+  got="$(sha256sum "$out" 2>/dev/null | awk '{print $1}' || shasum -a 256 "$out" | awk '{print $1}')"
+  if [ -z "$want" ] || [ "$want" != "$got" ]; then
+    rm -f "$out"
+    echo "checksum yt-dlp tidak cocok (want=$want got=$got)" >&2
+    exit 1
+  fi
   chmod +x "$out"
   echo "sidecar: binaries/yt-dlp-$triple$ext"
 }

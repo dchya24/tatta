@@ -116,8 +116,10 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
   H.264; belum diverifikasi. Reframe wajah di desktop belum aktif (selalu blur-fit). Pencarian
   alat (`ToolPaths::resolve`) membaca env, checkout pengembangan, lalu sidecar di sebelah executable
   dan model di folder resource. Bundling (`scripts/prepare-sidecars.sh` + `tauri.bundle.conf.json`)
-  hanya ditulis, belum dijalankan: build whisper statis, unduh yt-dlp mandiri, dan installer belum
-  dicoba. ffmpeg/ffprobe belum dibundel (dicari lewat PATH). Dialog pilih folder ekspor belum diuji
+  terverifikasi di Linux x86_64 sampai `.deb` (554 MiB): whisper-cli statis jalan, yt-dlp mandiri
+  lolos checksum dan jalan, isi paket sesuai (`/usr/bin/{whisper-cli,yt-dlp}`, model di
+  `/usr/lib/Tatta/models`). Belum dicoba: memasang paket dan menjalankan job dari instalasi,
+  macOS/Windows, signing, auto-update. ffmpeg/ffprobe belum dibundel (dicari lewat PATH). Dialog pilih folder ekspor belum diuji
   di jendela asli.
 - Retry Gemini: 6 percobaan, jeda 4/8/16/32/60 dtk, pesan progres tampil di tahap Curate. Belum
   diuji terhadap 503 sungguhan; di free-tier kuota/beban tetap bisa menggagalkan job (pakai resume).
