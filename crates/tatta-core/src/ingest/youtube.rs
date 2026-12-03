@@ -380,7 +380,10 @@ mod tests {
     fn escapes_percent_in_output_dir() {
         let a = download_args("https://youtu.be/x", Path::new("/tmp/100%/w"), 720);
         let o = a.iter().position(|x| x == "-o").unwrap();
-        assert_eq!(a[o + 1], "/tmp/100%%/w/source.%(ext)s");
+        // Pemisah path mengikuti platform (`\` di Windows), jadi bandingkan lewat `join`.
+        let expected = Path::new("/tmp/100%%/w").join("source.%(ext)s");
+        assert_eq!(a[o + 1], expected.to_string_lossy());
+        assert!(a[o + 1].contains("100%%"), "% harus di-escape");
     }
 
     #[test]
