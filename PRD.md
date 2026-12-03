@@ -253,6 +253,12 @@ Status (per 2026-12-03): ✅ ada dan teruji sebatas yang dicatat · 🚧 kode ad
 | F-19 | Versi Web (Axum + antrean + storage objek + auth) | P2 | ⬜ |
 | F-20 | Rasio 1:1 dan 16:9, intro/outro, watermark | P2 | ⬜ |
 
+### Backlog (di luar MVP, tanpa nomor F)
+
+- Peringatan di form impor bila video sumber ber-fps sangat rendah (mis. di bawah ~10 fps) atau
+  beresolusi sangat kecil. Kasus nyata: memilih `proxy.mp4` (360p, 1 fps) sebagai sumber
+  menghasilkan klip 1 fps (2026-12-03). Pipeline sengaja merender dari sumber apa pun yang dipilih.
+
 ---
 
 ## 8. Non-Functional Requirements
