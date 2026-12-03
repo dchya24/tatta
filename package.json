@@ -5,6 +5,8 @@
   "description": "Tatta monorepo: Rust core + Tauri desktop + shared React UI",
   "packageManager": "pnpm@12.23.0",
   "scripts": {
-    "check": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
+    "check": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+    "check:ui": "pnpm --filter tatta-ui typecheck && pnpm --filter tatta-ui test && pnpm --filter tatta-ui build",
+    "check:desktop": "cd apps/tatta-desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test"
   }
 }

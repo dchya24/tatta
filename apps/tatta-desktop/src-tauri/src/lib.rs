@@ -1,0 +1,56 @@
+//! Runtime desktop Tatta (Tauri v2): membungkus `tatta-core`/`tatta-ai` lewat IPC commands.
+//! Logika bisnis tetap di crate core; di sini hanya adaptor tipis (PRD §3, aturan arsitektur 1).
+
+mod commands;
+mod jobs;
+mod review;
+mod settings;
+
+use std::sync::Arc;
+
+use tatta_core::secrets::KeyringStore;
+use tauri::Manager;
+
+use commands::{AppPaths, ReviewLock};
+use jobs::{JobManager, ToolPaths};
+use settings::Settings;
+
+/// Nama layanan di keychain OS (sama dengan identifier aplikasi).
+const KEYCHAIN_SERVICE: &str = "app.tatta.desktop";
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let config_dir = app.path().app_config_dir()?;
+            let settings = Settings::new(
+                Arc::new(KeyringStore::new(KEYCHAIN_SERVICE)),
+                config_dir.join("config.json"),
+            );
+            app.manage(Arc::new(settings));
+            app.manage(JobManager::default());
+            app.manage(ReviewLock::default());
+            app.manage(ToolPaths::from_env());
+            app.manage(AppPaths {
+                projects_dir: app.path().app_data_dir()?.join("projects"),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::settings_status,
+            commands::save_api_key,
+            commands::clear_api_key,
+            commands::set_model,
+            commands::test_connection,
+            commands::list_models,
+            commands::tools_status,
+            commands::pick_video,
+            commands::start_job,
+            commands::cancel_job,
+            commands::open_project,
+            commands::set_clip_approval,
+            commands::rerender_clip,
+        ])
+        .run(tauri::generate_context!())
+        .expect("gagal menjalankan aplikasi Tatta");
+}

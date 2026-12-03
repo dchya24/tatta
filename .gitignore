@@ -15,3 +15,7 @@ dist
 # Tool lokal hasil scripts/setup-models.sh
 /tools/
 !.env.example
+
+# Tauri (workspace Cargo terpisah)
+/apps/tatta-desktop/src-tauri/target
+/apps/tatta-desktop/src-tauri/gen

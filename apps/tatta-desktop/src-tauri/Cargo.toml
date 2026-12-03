@@ -1,0 +1,43 @@
+[package]
+name = "tatta-desktop"
+description = "Tatta desktop app (Tauri v2)"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+
+# Workspace sendiri: crate ini butuh webkit2gtk dan folder dist frontend saat kompilasi,
+# sehingga tidak boleh ikut `cargo test --workspace` di CI default (lihat AGENTS.md).
+[workspace]
+
+[lib]
+name = "tatta_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync"] }
+tatta-types = { path = "../../../crates/tatta-types" }
+tatta-ai = { path = "../../../crates/tatta-ai" }
+tatta-core = { path = "../../../crates/tatta-core", features = ["keyring"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time", "sync"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
