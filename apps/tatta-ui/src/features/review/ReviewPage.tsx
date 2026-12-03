@@ -6,6 +6,8 @@ import { approvalSummary } from "./draft";
 export function ReviewPage({ projectId, onBack }: { projectId: string; onBack: () => void }) {
   const [project, setProject] = useState<ProjectView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportNote, setExportNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -21,6 +23,19 @@ export function ReviewPage({ projectId, onBack }: { projectId: string; onBack: (
   const update = useCallback((clip: ClipView) => {
     setProject((p) => (p ? { ...p, clips: p.clips.map((c) => (c.id === clip.id ? clip : c)) } : p));
   }, []);
+
+  const exportApproved = async () => {
+    setExporting(true);
+    setExportNote(null);
+    try {
+      const r = await transport.exportApproved(projectId);
+      if (r) setExportNote({ ok: true, text: `${r.files.length} klip diekspor ke ${r.dir}` });
+    } catch (e) {
+      setExportNote({ ok: false, text: describeError(e) });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   if (error) {
     return (
@@ -49,10 +64,28 @@ export function ReviewPage({ projectId, onBack }: { projectId: string; onBack: (
             {project.title} · {s.approved} disetujui · {s.rejected} ditolak · {s.pending} menunggu
           </p>
         </div>
-        <button type="button" onClick={onBack}>
-          Kembali
-        </button>
+        <div className="row actions">
+          <button
+            type="button"
+            onClick={exportApproved}
+            disabled={exporting || s.approved === 0}
+            title={s.approved === 0 ? "Setujui minimal satu klip dulu" : undefined}
+          >
+            {exporting ? "Mengekspor…" : `Ekspor yang disetujui (${s.approved})`}
+          </button>
+          <button type="button" onClick={onBack}>
+            Kembali
+          </button>
+        </div>
       </header>
+      {exportNote && (
+        <p
+          className={exportNote.ok ? "feedback--ok" : "feedback--error"}
+          role={exportNote.ok ? "status" : "alert"}
+        >
+          {exportNote.text}
+        </p>
+      )}
       <div className="clips">
         {project.clips.map((c) => (
           <ClipCard

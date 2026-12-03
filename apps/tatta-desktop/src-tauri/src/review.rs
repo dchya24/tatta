@@ -144,7 +144,49 @@ pub struct RerenderRequest {
     pub lines: Vec<LineEdit>,
 }
 
+/// Ringkasan satu proyek untuk halaman riwayat (F-13).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSummary {
+    pub project_id: String,
+    pub title: String,
+    pub created_ms: u64,
+    pub source_duration_ms: u64,
+    pub clip_count: usize,
+    pub approved_count: usize,
+    /// Pipeline sudah menghasilkan kandidat, jadi bisa dibuka untuk review.
+    pub ready: bool,
+}
+
+/// Hasil ekspor klip yang disetujui.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub dir: String,
+    pub files: Vec<String>,
+}
+
 // ---------- logika murni ----------
+
+/// Nama tujuan yang belum dipakai di `dir`: `nama.mp4`, lalu `nama-2.mp4`, `nama-3.mp4`, dst.
+/// Ekspor tidak pernah menimpa file yang sudah ada.
+pub fn unique_dest(dir: &Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    (2..)
+        .map(|n| {
+            if ext.is_empty() {
+                dir.join(format!("{stem}-{n}"))
+            } else {
+                dir.join(format!("{stem}-{n}.{ext}"))
+            }
+        })
+        .find(|p| !p.exists())
+        .expect("rentang tak terbatas")
+}
 
 pub fn validate_bounds(start_ms: u64, end_ms: u64, source_duration_ms: u64) -> TattaResult<()> {
     if end_ms <= start_ms {
@@ -190,6 +232,43 @@ fn load_transcript_words(dir: &Path) -> Vec<WordTimestamp> {
     read_json::<Transcript>(&dir.join("work").join("transcript.json"))
         .map(|t| t.segments.into_iter().flat_map(|s| s.words).collect())
         .unwrap_or_default()
+}
+
+/// Daftar proyek di `projects_dir`, terbaru dulu. Folder tanpa `project.json` valid atau dengan
+/// `project.json` rusak dilewati (riwayat tidak boleh gagal karena satu proyek).
+pub fn list_projects(projects_dir: &Path) -> Vec<ProjectSummary> {
+    let Ok(entries) = std::fs::read_dir(projects_dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<ProjectSummary> = entries
+        .flatten()
+        .filter_map(|e| {
+            let id = e.file_name().to_string_lossy().into_owned();
+            if !is_valid_project_id(&id) || !e.path().is_dir() {
+                return None;
+            }
+            let meta: ProjectMeta = read_json(&e.path().join("project.json")).ok()?;
+            let candidates: Option<Vec<ClipCandidate>> =
+                read_json(&e.path().join("candidates.json")).ok();
+            let review: ReviewFile = read_json(&e.path().join("review.json")).unwrap_or_default();
+            let approved_count = candidates.as_ref().map_or(0, |cs| {
+                cs.iter()
+                    .filter(|c| review.clips.get(&c.id).and_then(|x| x.approved) == Some(true))
+                    .count()
+            });
+            Some(ProjectSummary {
+                project_id: id,
+                title: meta.title,
+                created_ms: u64::try_from(meta.created_ms).unwrap_or(u64::MAX),
+                source_duration_ms: meta.source_duration_ms,
+                clip_count: candidates.as_ref().map_or(0, Vec::len),
+                approved_count,
+                ready: candidates.is_some(),
+            })
+        })
+        .collect();
+    out.sort_by_key(|p| std::cmp::Reverse(p.created_ms));
+    out
 }
 
 // ---------- proyek ----------
@@ -309,6 +388,36 @@ impl Project {
         let mut review = self.review();
         review.clips.entry(clip_id.to_owned()).or_default().approved = approved;
         self.save_review(&review)
+    }
+
+    /// Menyalin klip yang disetujui (dan sudah dirender) ke `dest`, bernama dari judul klip
+    /// (`01_judul-klip.mp4`). Tidak menimpa file yang ada.
+    pub fn export_approved(&self, dest: &Path) -> TattaResult<ExportResult> {
+        if !dest.is_dir() {
+            return Err(invalid("folder tujuan tidak ditemukan"));
+        }
+        let review = self.review();
+        let mut files = Vec::new();
+        for (i, c) in self.candidates()?.iter().enumerate() {
+            if review.clips.get(&c.id).and_then(|e| e.approved) != Some(true) {
+                continue;
+            }
+            let src = self.output_path(i, &c.title);
+            if !src.is_file() {
+                continue;
+            }
+            let name = clip_filename(i + 1, &c.title);
+            let target = unique_dest(dest, &name);
+            std::fs::copy(&src, &target)?;
+            files.push(target.to_string_lossy().into_owned());
+        }
+        if files.is_empty() {
+            return Err(invalid("belum ada klip yang disetujui untuk diekspor"));
+        }
+        Ok(ExportResult {
+            dir: dest.to_string_lossy().into_owned(),
+            files,
+        })
     }
 
     /// Merender ulang satu klip dengan batas baru dan suntingan teks. File klip ditimpa atomik;
@@ -557,6 +666,69 @@ mod tests {
         p.set_approval("clip-01", None).unwrap();
         assert_eq!(p.view().unwrap().clips[0].approved, None);
         assert!(p.set_approval("clip-99", Some(true)).is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn export_copies_only_approved_rendered_clips_without_overwriting() {
+        let root = tmp("export");
+        let p = make_project(&root, Path::new("/x.mp4"), 10_000);
+        let dest = root.join("out");
+        std::fs::create_dir_all(&dest).unwrap();
+
+        // Belum ada yang disetujui.
+        assert!(p.export_approved(&dest).is_err());
+        // Disetujui tetapi belum dirender (clip-02 tidak punya file) tetap dilewati.
+        p.set_approval("clip-02", Some(true)).unwrap();
+        assert!(p.export_approved(&dest).is_err());
+
+        p.set_approval("clip-01", Some(true)).unwrap();
+        let r = p.export_approved(&dest).unwrap();
+        assert_eq!(r.files.len(), 1);
+        assert!(dest.join("01_klip-satu.mp4").is_file());
+
+        // Ekspor kedua tidak menimpa.
+        let r2 = p.export_approved(&dest).unwrap();
+        assert!(r2.files[0].ends_with("01_klip-satu-2.mp4"));
+        assert!(p.export_approved(&root.join("nope")).is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn history_lists_newest_first_and_skips_broken_projects() {
+        let root = tmp("history");
+        make_project(&root, Path::new("/x.mp4"), 10_000);
+        // Proyek lebih baru yang belum selesai (tanpa candidates.json).
+        let newer = root.join("proj-2");
+        write_project_meta(
+            &newer,
+            &ProjectMeta {
+                source_path: "/y.mp4".into(),
+                title: "Baru".into(),
+                source_duration_ms: 5_000,
+                subtitle_preset: SubtitlePreset::Classic,
+                has_transcript: false,
+                created_ms: 99,
+            },
+        )
+        .unwrap();
+        // Rusak dan bukan proyek: dilewati.
+        std::fs::create_dir_all(root.join("proj-3")).unwrap();
+        std::fs::write(root.join("proj-3").join("project.json"), b"{rusak").unwrap();
+        std::fs::create_dir_all(root.join("lain")).unwrap();
+
+        Project::open(&root, "proj-1")
+            .unwrap()
+            .set_approval("clip-01", Some(true))
+            .unwrap();
+        let list = list_projects(&root);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].project_id, "proj-2");
+        assert!(!list[0].ready);
+        assert_eq!(list[1].project_id, "proj-1");
+        assert!(list[1].ready);
+        assert_eq!((list[1].clip_count, list[1].approved_count), (2, 1));
+        assert!(list_projects(&root.join("tidak-ada")).is_empty());
         let _ = std::fs::remove_dir_all(root);
     }
 

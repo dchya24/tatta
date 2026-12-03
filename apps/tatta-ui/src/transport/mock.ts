@@ -36,6 +36,7 @@ export function createMockTransport(opts: MockOptions | number = {}): TattaTrans
   const completed = new Map<string, number>();
   const active = new Map<string, { cancel: () => void }>();
   const projects = new Map<string, ProjectView>();
+  const createdAt = new Map<string, number>();
   const SOURCE_MS = 1_800_000;
 
   const makeClip = (c: CandidateInfo, i: number, projectId: string): ClipView => ({
@@ -168,6 +169,7 @@ export function createMockTransport(opts: MockOptions | number = {}): TattaTrans
         at((t += stepMs), () => {
           active.delete(projectId);
           completed.delete(projectId);
+          createdAt.set(projectId, Date.now());
           projects.set(projectId, {
             projectId,
             title: "Episode contoh",
@@ -195,6 +197,20 @@ export function createMockTransport(opts: MockOptions | number = {}): TattaTrans
       const p = projects.get(projectId);
       if (!p) fail("invalid_input", "proyek tidak ditemukan atau belum selesai diproses");
       return structuredClone(p as ProjectView);
+    },
+    async listProjects() {
+      await delay(latencyMs / 4);
+      return [...projects.values()]
+        .map((p) => ({
+          projectId: p.projectId,
+          title: p.title,
+          createdMs: createdAt.get(p.projectId) ?? 0,
+          sourceDurationMs: p.sourceDurationMs,
+          clipCount: p.clips.length,
+          approvedCount: p.clips.filter((c) => c.approved === true).length,
+          ready: true,
+        }))
+        .reverse();
     },
     async setClipApproval(projectId, clipId, approved) {
       await delay(latencyMs / 4);
@@ -224,6 +240,16 @@ export function createMockTransport(opts: MockOptions | number = {}): TattaTrans
       for (const e of request.lines) (target.lines[e.index] as ClipView["lines"][number]).text = e.text;
       target.edited = true;
       return structuredClone(target);
+    },
+    async exportApproved(projectId) {
+      await delay(latencyMs / 2);
+      const project = projects.get(projectId) ?? fail("invalid_input", "proyek tidak ditemukan");
+      const files = project.clips
+        .map((c, i) => ({ c, i }))
+        .filter(({ c }) => c.approved === true)
+        .map(({ c, i }) => `/mock/export/${String(i + 1).padStart(2, "0")}_${c.id}.mp4`);
+      if (files.length === 0) fail("invalid_input", "belum ada klip yang disetujui untuk diekspor");
+      return { dir: "/mock/export", files };
     },
     // Tidak ada file video nyata di mode mock.
     mediaUrl: () => "",

@@ -97,4 +97,27 @@ describe("mock review", () => {
   it("has no preview URL in mock mode", () => {
     expect(fresh().mediaUrl("/x.mp4", 3)).toBe("");
   });
+
+  it("exports only approved clips and refuses when none are approved", async () => {
+    const t = fresh();
+    const id = await finishedProject(t);
+    await expect(t.exportApproved(id)).rejects.toMatchObject({ kind: "invalid_input" });
+    const p = await t.openProject(id);
+    await t.setClipApproval(id, p.clips[1]!.id, true);
+    const r = await t.exportApproved(id);
+    expect(r?.files).toHaveLength(1);
+    expect(r?.files[0]).toContain("02_");
+  });
+
+  it("lists finished projects newest first with approval counts", async () => {
+    const t = fresh();
+    expect(await t.listProjects()).toEqual([]);
+    const a = await finishedProject(t);
+    const b = await finishedProject(t);
+    const p = await t.openProject(a);
+    await t.setClipApproval(a, p.clips[0]!.id, true);
+    const list = await t.listProjects();
+    expect(list.map((x) => x.projectId)).toEqual([b, a]);
+    expect(list[1]).toMatchObject({ clipCount: 3, approvedCount: 1, ready: true });
+  });
 });

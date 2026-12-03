@@ -30,7 +30,9 @@ pub fn run() {
             app.manage(Arc::new(settings));
             app.manage(JobManager::default());
             app.manage(ReviewLock::default());
-            app.manage(ToolPaths::from_env());
+            // Model whisper hasil bundling ada di folder resource; sidecar di sebelah executable.
+            let resources: Vec<_> = app.path().resource_dir().into_iter().collect();
+            app.manage(ToolPaths::from_env_with(&resources));
             app.manage(AppPaths {
                 projects_dir: app.path().app_data_dir()?.join("projects"),
             });
@@ -47,9 +49,11 @@ pub fn run() {
             commands::pick_video,
             commands::start_job,
             commands::cancel_job,
+            commands::list_project_history,
             commands::open_project,
             commands::set_clip_approval,
             commands::rerender_clip,
+            commands::export_approved,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan aplikasi Tatta");

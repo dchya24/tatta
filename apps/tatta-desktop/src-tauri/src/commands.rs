@@ -18,7 +18,9 @@ use crate::jobs::{
     EventSender, JobEvent, JobManager, JobRun, SinkAdapter, StartJobRequest, ToolPaths, now_ms,
     outcome_event, run_job, validate_request,
 };
-use crate::review::{ClipView, Project, ProjectView, RerenderRequest};
+use crate::review::{
+    ClipView, ExportResult, Project, ProjectSummary, ProjectView, RerenderRequest, list_projects,
+};
 use crate::settings::{Settings, SettingsStatus};
 
 type Shared<'a> = State<'a, Arc<Settings>>;
@@ -227,6 +229,15 @@ pub fn cancel_job(jobs: State<'_, JobManager>, job_id: String) -> bool {
 #[derive(Default)]
 pub struct ReviewLock(pub tokio::sync::Mutex<()>);
 
+/// Riwayat proyek, terbaru dulu.
+#[tauri::command]
+pub async fn list_project_history(
+    paths: State<'_, AppPaths>,
+) -> Result<Vec<ProjectSummary>, TattaError> {
+    let dir = paths.projects_dir.clone();
+    blocking(move || Ok(list_projects(&dir))).await
+}
+
 /// Membuka proyek yang sudah selesai untuk direview.
 #[tauri::command]
 pub async fn open_project(
@@ -247,6 +258,28 @@ pub async fn set_clip_approval(
 ) -> Result<(), TattaError> {
     let dir = paths.projects_dir.clone();
     blocking(move || Project::open(&dir, &project_id)?.set_approval(&clip_id, approved)).await
+}
+
+/// Mengekspor klip yang disetujui ke folder pilihan pengguna (dialog native). `None` bila dialog
+/// dibatalkan.
+#[tauri::command]
+pub async fn export_approved(
+    app: AppHandle,
+    paths: State<'_, AppPaths>,
+    project_id: String,
+) -> Result<Option<ExportResult>, TattaError> {
+    use tauri_plugin_dialog::DialogExt;
+    let dir = paths.projects_dir.clone();
+    // Validasi proyek sebelum membuka dialog.
+    let project = blocking(move || Project::open(&dir, &project_id)).await?;
+    let picked =
+        tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
+            .await
+            .map_err(|e| TattaError::Io(format!("dialog gagal: {e}")))?;
+    let Some(dest) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    blocking(move || project.export_approved(&dest).map(Some)).await
 }
 
 /// Render ulang satu klip dengan batas dan teks subtitle yang disunting. Progres dikirim lewat

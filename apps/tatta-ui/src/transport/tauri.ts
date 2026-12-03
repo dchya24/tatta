@@ -2,8 +2,10 @@ import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type {
   ClipView,
   ConnectionInfo,
+  ExportResult,
   JobEvent,
   ModelInfo,
+  ProjectSummary,
   ProjectView,
   SettingsStatus,
   StartedJob,
@@ -28,6 +30,7 @@ export function createTauriTransport(): TattaTransport {
       return invoke<StartedJob>("start_job", { request, onEvent: channel });
     },
     cancelJob: (jobId) => invoke<boolean>("cancel_job", { jobId }),
+    listProjects: () => invoke<ProjectSummary[]>("list_project_history"),
     openProject: (projectId) => invoke<ProjectView>("open_project", { projectId }),
     setClipApproval: (projectId, clipId, approved) =>
       invoke<void>("set_clip_approval", { projectId, clipId, approved }),
@@ -36,6 +39,7 @@ export function createTauriTransport(): TattaTransport {
       channel.onmessage = onEvent;
       return invoke<ClipView>("rerender_clip", { projectId, clipId, request, onEvent: channel });
     },
+    exportApproved: (projectId) => invoke<ExportResult | null>("export_approved", { projectId }),
     // Protokol asset Tauri (dibatasi ke folder proyek). `v` memaksa muat ulang setelah render ulang.
     mediaUrl: (path, version = 0) => `${convertFileSrc(path)}?v=${version}`,
   };

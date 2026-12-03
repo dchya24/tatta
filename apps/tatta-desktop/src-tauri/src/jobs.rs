@@ -332,9 +332,9 @@ impl JobManager {
 
 // ---------- perakitan pipeline ----------
 
-/// Lokasi alat eksternal. Bundling sidecar menyusul di M6; sementara: variabel lingkungan
-/// (eksplisit, menang), lalu `tools/` dan `models/` hasil `scripts/setup-models.sh` di checkout
-/// pengembangan, lalu nama biner di PATH.
+/// Lokasi alat eksternal: variabel lingkungan (eksplisit, menang), lalu `tools/` dan `models/`
+/// hasil `scripts/setup-models.sh` di checkout pengembangan, lalu sidecar hasil bundling (di
+/// sebelah executable; model di folder resource aplikasi), lalu nama biner di PATH.
 #[derive(Debug, Clone)]
 pub struct ToolPaths {
     pub ytdlp_bin: String,
@@ -399,8 +399,16 @@ fn find_whisper_model(roots: &[PathBuf]) -> Option<PathBuf> {
 }
 
 impl ToolPaths {
-    pub fn from_env() -> Self {
-        Self::resolve(|k| std::env::var(k).ok(), &dev_roots())
+    /// Dari variabel lingkungan dan pencarian di `extra_roots` (mis. folder resource aplikasi hasil bundling)
+    /// dicari lebih dulu.
+    pub fn from_env_with(extra_roots: &[PathBuf]) -> Self {
+        let mut roots = extra_roots.to_vec();
+        for r in dev_roots() {
+            if !roots.contains(&r) {
+                roots.push(r);
+            }
+        }
+        Self::resolve(|k| std::env::var(k).ok(), &roots)
     }
 
     /// `get` mengembalikan nilai variabel; nilai kosong dianggap tidak ada. Variabel yang
@@ -417,6 +425,9 @@ impl ToolPaths {
                         &[
                             &["tools", "yt-dlp-venv", "bin", "yt-dlp"],
                             &["tools", "yt-dlp-venv", "Scripts", "yt-dlp.exe"],
+                            // Sidecar hasil bundling: tanpa akhiran target-triple.
+                            &["yt-dlp"],
+                            &["yt-dlp.exe"],
                         ],
                     )
                     .map(as_string)
@@ -437,6 +448,8 @@ impl ToolPaths {
                                 "whisper-cli.exe",
                             ],
                             &["tools", "whisper.cpp", "build", "bin", "whisper-cli.exe"],
+                            &["whisper-cli"],
+                            &["whisper-cli.exe"],
                         ],
                     )
                     .map(as_string)
@@ -903,7 +916,7 @@ mod tests {
                     job,
                     model: model.clone(),
                     curator: GeminiProvider::new(key.clone(), &model),
-                    tools: ToolPaths::from_env(),
+                    tools: ToolPaths::from_env_with(&[]),
                     encoder: VideoEncoder::Software,
                 },
                 &SinkAdapter(events.clone()),
@@ -984,6 +997,33 @@ mod tests {
     fn touch(p: &Path) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, b"x").unwrap();
+    }
+
+    #[test]
+    fn bundled_sidecars_and_model_are_discovered_and_extra_roots_win() {
+        let app = tmp("bundled-app");
+        touch(&app.join("whisper-cli"));
+        touch(&app.join("yt-dlp"));
+        touch(&app.join("models/ggml-tiny.bin"));
+        let dev = tmp("bundled-dev");
+        touch(&dev.join("tools/whisper.cpp/build/bin/whisper-cli"));
+
+        let only_app = ToolPaths::resolve(|_| None, std::slice::from_ref(&app));
+        assert_eq!(
+            PathBuf::from(&only_app.whisper_bin),
+            app.join("whisper-cli")
+        );
+        assert_eq!(PathBuf::from(&only_app.ytdlp_bin), app.join("yt-dlp"));
+        assert_eq!(
+            only_app.whisper_model,
+            Some(app.join("models/ggml-tiny.bin"))
+        );
+
+        // Root yang lebih dulu (resource aplikasi) menang atas checkout dev.
+        let both = ToolPaths::resolve(|_| None, &[app.clone(), dev.clone()]);
+        assert_eq!(PathBuf::from(&both.whisper_bin), app.join("whisper-cli"));
+        let _ = std::fs::remove_dir_all(app);
+        let _ = std::fs::remove_dir_all(dev);
     }
 
     #[test]

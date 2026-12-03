@@ -19,3 +19,7 @@ dist
 # Tauri (workspace Cargo terpisah)
 /apps/tatta-desktop/src-tauri/target
 /apps/tatta-desktop/src-tauri/gen
+
+# Sidecar/model hasil scripts/prepare-sidecars.sh
+/apps/tatta-desktop/src-tauri/binaries/
+/apps/tatta-desktop/src-tauri/resources/

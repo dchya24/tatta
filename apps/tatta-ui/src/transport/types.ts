@@ -128,6 +128,22 @@ export interface RerenderRequest {
   lines: { index: number; text: string }[];
 }
 
+export interface ProjectSummary {
+  projectId: string;
+  title: string;
+  createdMs: number;
+  sourceDurationMs: number;
+  clipCount: number;
+  approvedCount: number;
+  /** Pipeline sudah menghasilkan kandidat, jadi bisa dibuka untuk review. */
+  ready: boolean;
+}
+
+export interface ExportResult {
+  dir: string;
+  files: string[];
+}
+
 export interface ToolsStatus {
   ffmpeg: boolean;
   ffprobe: boolean;
@@ -149,6 +165,8 @@ export interface TattaTransport {
   /** Memulai job; event berikutnya dikirim ke `onEvent`. Menolak bila request tidak valid. */
   startJob(request: StartJobRequest, onEvent: (e: JobEvent) => void): Promise<StartedJob>;
   cancelJob(jobId: string): Promise<boolean>;
+  /** Riwayat proyek, terbaru dulu. */
+  listProjects(): Promise<ProjectSummary[]>;
   openProject(projectId: string): Promise<ProjectView>;
   /** `true` setuju, `false` tolak, `null` kosongkan keputusan. */
   setClipApproval(projectId: string, clipId: string, approved: boolean | null): Promise<void>;
@@ -159,6 +177,8 @@ export interface TattaTransport {
     request: RerenderRequest,
     onEvent: (e: JobEvent) => void,
   ): Promise<ClipView>;
+  /** Salin klip yang disetujui ke folder pilihan (dialog native); `null` bila dibatalkan. */
+  exportApproved(projectId: string): Promise<ExportResult | null>;
   /** URL yang bisa dimuat `<video>` untuk file klip; `""` bila pratinjau tidak tersedia. */
   mediaUrl(path: string, version?: number): string;
 }
