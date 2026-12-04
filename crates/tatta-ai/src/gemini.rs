@@ -207,6 +207,10 @@ impl GeminiProvider {
                     .await
                     .map_err(net)?;
                 let json: Value = check(resp).await?.json().await.map_err(net)?;
+                if let Some(u) = usage_summary(&json) {
+                    tracing::info!("{u}");
+                    on_retry(&u);
+                }
                 extract_text(&json)
             }
             .await;
@@ -344,6 +348,21 @@ fn extract_text(json: &Value) -> Result<String, AiError> {
         )));
     }
     Ok(text)
+}
+
+/// Ringkasan pemakaian token dari `usageMetadata`, atau `None` bila tidak ada.
+fn usage_summary(json: &Value) -> Option<String> {
+    let n = |k: &str| {
+        json.pointer(&format!("/usageMetadata/{k}"))
+            .and_then(Value::as_u64)
+    };
+    let total = n("totalTokenCount")?;
+    Some(format!(
+        "token Gemini: masukan {}, keluaran {}, pikiran {}, total {total}",
+        n("promptTokenCount").unwrap_or(0),
+        n("candidatesTokenCount").unwrap_or(0),
+        n("thoughtsTokenCount").unwrap_or(0),
+    ))
 }
 
 /// Pesan progres saat menunggu percobaan ulang (tanpa pola `i/n` agar tidak dikira hitungan klip).
@@ -543,6 +562,16 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn usage_summary_reads_metadata() {
+        let j = json!({"usageMetadata":{"promptTokenCount":1000,"candidatesTokenCount":50,"totalTokenCount":1070}});
+        assert_eq!(
+            usage_summary(&j).unwrap(),
+            "token Gemini: masukan 1000, keluaran 50, pikiran 0, total 1070"
+        );
+        assert!(usage_summary(&json!({})).is_none());
+    }
 
     #[test]
     fn extracts_text_parts() {
