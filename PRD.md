@@ -242,7 +242,7 @@ Status (per 2026-12-03): ✅ ada dan teruji sebatas yang dicatat · 🚧 kode ad
 | F-08 | Auto-reframe 9:16 dengan face tracking dan smoothing | P0 | 🚧 kode; belum diuji footage nyata, belum aktif di desktop |
 | F-09 | Burn-in subtitle word-highlight dengan beberapa preset gaya | P0 | ✅ |
 | F-10 | Render ke MP4 1080×1920 (H.264/AAC) dengan encoder HW bila tersedia | P0 | ✅ |
-| F-11 | Halaman review klip: pratinjau, setujui/tolak, trim in/out, edit teks subtitle | P0 | 🚧 pratinjau, setujui/tolak diuji di jendela asli; trim, sunting subtitle, render ulang belum |
+| F-11 | Halaman review klip: pratinjau, setujui/tolak, trim in/out, edit teks subtitle | P0 | 🚧 pratinjau, setujui/tolak diuji di jendela asli; sunting subtitle + render ulang juga diuji; trim belum |
 | F-12 | Progres real-time per stage, pembatalan, dan *resume* job | P0 | ✅ resume lewat CLI dan desktop |
 | F-13 | Riwayat proyek (SQLite) dan buka ulang hasil | P1 | ✅ desktop, diuji di jendela asli (daftar dari folder proyek, bukan query SQLite) |
 | F-14 | Mode *blur-background fit* sebagai alternatif crop | P1 | ✅ default di desktop |

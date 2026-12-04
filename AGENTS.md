@@ -17,8 +17,9 @@ diuji pengguna di jendela asli, Linux/CachyOS):
   (selalu blur-fit).
 - M4 UI Tauri: fungsi jalan di Linux (kriteria "3 OS" belum): Settings, Job (file/URL, progres, batal, lanjutkan), Review, Riwayat, ekspor
   klip disetujui, layar Persiapan. Diuji pengguna di jendela asli: dialog file, kurasi Gemini,
-  Riwayat, pratinjau, setujui, ekspor, pembaruan yt-dlp. Belum di jendela asli: trim, sunting
-  subtitle, render ulang, batalkan, layar Persiapan; macOS/Windows.
+  Riwayat, pratinjau, setujui, ekspor, pembaruan yt-dlp, sunting subtitle + render ulang, alur impor
+  YouTube → Persiapan → transkripsi → batalkan → lanjutkan → render. Belum di jendela asli: trim;
+  macOS/Windows.
 - M5 yt-dlp ✅ (CLI dan desktop Linux; dibundel, bisa diperbarui pengguna).
 - M6 beta 🚧: `.deb` Linux terbangun dengan sidecar dan dependensi terdeklarasi; belum ada signing,
   auto-update, `.rpm`/paket Arch, macOS/Windows, keputusan lisensi FFmpeg (GPL).
@@ -135,8 +136,9 @@ Semuanya harus hijau sebelum perubahan dianggap selesai.
     `stalled`), jadi pratinjau memakai server http loopback (`media.rs`: 127.0.0.1, token acak, cek
     Host, hanya `projects/<id>/*.mp4`, Range). Dikonfirmasi pengguna: pemutaran lancar di jendela asli.
   - Dikonfirmasi pengguna di jendela asli: dialog pilih file, kurasi Gemini lalu hasil klip,
-    Riwayat, setujui, ekspor ke folder pilihan, pembaruan yt-dlp. Belum dicoba di jendela asli:
-    trim, sunting subtitle, render ulang, batalkan job, layar Persiapan, dan macOS/Windows.
+    Riwayat, setujui, ekspor ke folder pilihan, pembaruan yt-dlp, sunting subtitle lalu render ulang,
+    alur impor YouTube → Persiapan → transkripsi → batalkan → lanjutkan → render.
+    Belum dicoba di jendela asli: trim dan macOS/Windows.
   - Pencarian alat (`ToolPaths`): env, checkout pengembangan, sidecar di sebelah executable, model
     di folder resource, lalu PATH. Bundling (`scripts/prepare-sidecars.sh` +
     `tauri.bundle.conf.json`) terverifikasi sampai `.deb` (554 MiB): whisper-cli statis dan yt-dlp

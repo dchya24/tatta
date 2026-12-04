@@ -26,7 +26,7 @@ Legenda: ✅ selesai dan teruji sebatas yang tertulis · 🚧 fungsi jalan, veri
 | Ingest, Prepare, Curate, Render (potong 16:9) | 🚧 M1 | ffprobe, proxy 360p/1fps, Gemini File API; biaya token belum diukur |
 | Transcribe, Refine, subtitle | 🚧 M2 | whisper.cpp lokal, silence-snap, ASS word-highlight; diuji dengan whisper.cpp dan Gemini asli (trailer EN, kurasi video Indonesia 11,7 menit); timestamp kata perkiraan, akurasi belum diukur |
 | Reframe 9:16 | ✅ M3 (kode) | deteksi wajah ONNX, tracking, pembicara aktif, pan halus, fallback blur-fit; belum diuji dengan model/footage nyata, belum aktif di desktop |
-| UI desktop | 🚧 M4 (Linux) | Tauri v2 + React: Settings (BYOK), Job (file/URL, progres, batal, lanjutkan), Review klip, Riwayat proyek, ekspor klip disetujui, layar Persiapan. Diuji di jendela asli: file, kurasi, riwayat, pratinjau, setujui, ekspor, pembaruan yt-dlp. Belum di jendela asli: trim, sunting subtitle, render ulang, batal; macOS/Windows |
+| UI desktop | 🚧 M4 (Linux) | Tauri v2 + React: Settings (BYOK), Job (file/URL, progres, batal, lanjutkan), Review klip, Riwayat proyek, ekspor klip disetujui, layar Persiapan. Diuji di jendela asli: file, kurasi, riwayat, pratinjau, setujui, ekspor, pembaruan yt-dlp, sunting subtitle + render ulang, impor YouTube, batal/lanjutkan, Persiapan. Belum di jendela asli: trim; macOS/Windows |
 | Impor URL YouTube | ✅ M5 | yt-dlp dibundel di paket desktop dan bisa diperbarui dari Pengaturan (checksum diverifikasi) |
 | Paket desktop | 🚧 M6 | `.deb` Linux terbangun (sidecar, model, dependensi terdeklarasi); belum: signing, auto-update, `.rpm`/Arch, macOS/Windows, lisensi FFmpeg |
 
